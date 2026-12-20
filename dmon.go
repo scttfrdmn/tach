@@ -478,13 +478,39 @@ func (s *sampler) wait(cmd *exec.Cmd, rd chan struct{}) (reason string, stopped 
 			quiet := time.Since(s.lastRow)
 			s.mu.Unlock()
 			if quiet >= s.stall {
+				// Read where dmon is stuck before killing it. dmon's own
+				// DCGM requests time out after 60 s, so a long silence with
+				// wchan pipe_write means tach stopped reading, not DCGM.
+				where := procState(cmd)
 				signalGroup(cmd, syscall.SIGKILL)
 				<-rd
 				_ = cmd.Wait()
-				return fmt.Sprintf("no output for %s with dmon still running", quiet.Round(time.Second)), false
+				return fmt.Sprintf("no output for %s with dmon still running%s", quiet.Round(time.Second), where), false
 			}
 		}
 	}
+}
+
+// procState describes a running process from /proc on Linux (state and the
+// kernel function it waits in), or "" where /proc is unavailable.
+func procState(cmd *exec.Cmd) string {
+	if cmd.Process == nil {
+		return ""
+	}
+	dir := fmt.Sprintf("/proc/%d/", cmd.Process.Pid)
+	stat, err := os.ReadFile(dir + "stat")
+	if err != nil {
+		return ""
+	}
+	// Field 3, after the parenthesised command name (which may hold spaces).
+	state := ""
+	if i := strings.LastIndexByte(string(stat), ')'); i >= 0 {
+		if f := strings.Fields(string(stat)[i+1:]); len(f) > 0 {
+			state = f[0]
+		}
+	}
+	wchan, _ := os.ReadFile(dir + "wchan")
+	return fmt.Sprintf(" (state %s, wchan %s)", state, strings.TrimSpace(string(wchan)))
 }
 
 // exitReason describes how dmon ended, with the last line of its stderr.

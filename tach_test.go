@@ -5,8 +5,11 @@ package main
 
 import (
 	"math"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseDmonLine(t *testing.T) {
@@ -278,4 +281,20 @@ func FuzzParseDmonLine(f *testing.F) {
 			t.Fatalf("%q: %d values for %d fields", line, len(r.Vals), n)
 		}
 	})
+}
+
+func TestProcStateParses(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no /proc on this OS")
+	}
+	cmd := exec.Command("sleep", "5")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	time.Sleep(200 * time.Millisecond)
+	got := procState(cmd)
+	if !strings.HasPrefix(got, " (state S, wchan ") {
+		t.Fatalf("%q", got)
+	}
 }
