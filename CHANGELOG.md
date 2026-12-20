@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-20
+
 ### Fixed
 
 - **Sampling no longer stops silently partway through a run** (#72). If `dcgmi dmon` exits
@@ -19,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Summary fields `samples_expected`, `sample_coverage` and `sampling_gaps` (`start_s`,
   `end_s`, `reason`), and a `partial_sampling` finding when samples cover less than 90% of the
   run, so partial data is never presented as whole-run (#72).
+- When a silent dmon is restarted, its gap records where it was stuck (`/proc` state and wait
+  channel, Linux): a dmon blocked writing to its pipe means tach stopped reading, not DCGM.
+
+### Security
+
+- Built with Go 1.27.5 for [GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859) (`net/http`).
+  tach runs no HTTP server; the update clears the vulnerability check.
 
 ## [0.1.1] - 2026-10-31
 
