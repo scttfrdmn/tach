@@ -41,6 +41,14 @@ type Summary struct {
 	PCIeLink           string `json:"pcie_link,omitempty"`
 	PCIeLineRateSource string `json:"pcie_linerate_source,omitempty"`
 
+	// SamplesExpected is wall time over the interval; SampleCoverage is the
+	// share of it the measured entities actually sampled. SamplingGaps are
+	// the stretches with no samples because dcgmi dmon exited or went silent
+	// and was restarted (#72).
+	SamplesExpected int           `json:"samples_expected,omitempty"`
+	SampleCoverage  *float64      `json:"sample_coverage,omitempty"`
+	SamplingGaps    []SamplingGap `json:"sampling_gaps,omitempty"`
+
 	// Requested fields DCGM does not support on this GPU (e.g. fp64_active
 	// on an L40S). They are absent from the CSV and entity stats.
 	UnsupportedFields []string `json:"unsupported_fields,omitempty"`
@@ -69,6 +77,14 @@ type EntitySummary struct {
 	// what it does on the GPU (#55). Absent without sm_active.
 	BusyFraction *float64        `json:"busy_fraction,omitempty"`
 	BusyFields   map[string]stat `json:"busy_fields,omitempty"`
+}
+
+// SamplingGap is one stretch of the run without samples, in seconds from the
+// start, and why dmon stopped.
+type SamplingGap struct {
+	StartS float64 `json:"start_s"`
+	EndS   float64 `json:"end_s"`
+	Reason string  `json:"reason"`
 }
 
 type PerUnit struct {
@@ -227,6 +243,7 @@ const (
 	thUnattributed = 0.10 // busy SMs, every measured pipe below this: work no counter sees
 	thHeadroom     = 0.25 // peak memory below this fraction of installed
 	thPCIeHigh     = 0.60 // p95 of line rate
+	thCoverage     = 0.90 // sample coverage below this: findings describe part of the run
 )
 
 func (s *Summary) analyze() {
@@ -253,6 +270,11 @@ func (s *Summary) analyze() {
 
 	if len(s.Entities) == 0 {
 		add("no_samples", "No samples were recorded: dcgmi dmon returned no data during the run, so there is nothing to analyse. See notes for dcgmi's message.")
+	}
+	// Partial data must not read as whole-run (#72). Short runs are exempt:
+	// with only a few samples expected, one missing is not a gap.
+	if c := s.SampleCoverage; c != nil && len(s.Entities) > 0 && s.SamplesExpected >= 10 && *c < thCoverage {
+		add("partial_sampling", "Samples cover %.0f%% of the run (dcgmi dmon stopped %d time(s); see sampling_gaps): the other findings describe the sampled part only.", 100**c, len(s.SamplingGaps))
 	}
 	if !s.DCP {
 		add("no_dcp", "Device-level metrics only. Run nv-hostengine as root on a datacenter GPU for SM, pipe and DRAM activity.")
@@ -366,21 +388,22 @@ func (s *Summary) pcieUtil() (float64, bool) {
 }
 
 func (s *Summary) verdict() string {
-	order := []string{"no_samples", "starved", "memory_bound", "low_occupancy", "tensor_idle", "fp64_required", "fp64_unmeasured", "memory_headroom", "no_dcp"}
+	order := []string{"no_samples", "partial_sampling", "starved", "memory_bound", "low_occupancy", "tensor_idle", "fp64_required", "fp64_unmeasured", "memory_headroom", "no_dcp"}
 	have := map[string]bool{}
 	for _, f := range s.Findings {
 		have[f.Code] = true
 	}
 	labels := map[string]string{
-		"no_samples":      "no data",
-		"starved":         "underutilized",
-		"memory_bound":    "memory-bound",
-		"low_occupancy":   "occupancy-limited",
-		"tensor_idle":     "tensor cores idle",
-		"fp64_required":   "FP64-bound hardware choice",
-		"fp64_unmeasured": "FP64 need unknown on this GPU",
-		"memory_headroom": "oversized memory",
-		"no_dcp":          "device-level only",
+		"no_samples":       "no data",
+		"partial_sampling": "partial sampling",
+		"starved":          "underutilized",
+		"memory_bound":     "memory-bound",
+		"low_occupancy":    "occupancy-limited",
+		"tensor_idle":      "tensor cores idle",
+		"fp64_required":    "FP64-bound hardware choice",
+		"fp64_unmeasured":  "FP64 need unknown on this GPU",
+		"memory_headroom":  "oversized memory",
+		"no_dcp":           "device-level only",
 	}
 	// pcie_bound only fires on a starved run, and says why it is starved.
 	if have["pcie_bound"] {

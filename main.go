@@ -263,8 +263,9 @@ func cmdRun(argv []string) int {
 	mu.Lock()
 	sum.Entities = entitySummaries(fields, data)
 	mu.Unlock()
+	recordCoverage(sum, smp.sampleGaps(), t0, *interval)
 	if len(sum.Entities) == 0 {
-		why := strings.TrimSpace(smp.stderr.String())
+		why := strings.TrimSpace(smp.lastStderr())
 		if why == "" {
 			why = "dcgmi dmon exited without printing a data row"
 		}
@@ -303,6 +304,42 @@ func cmdRun(argv []string) int {
 	}
 	printHuman(os.Stderr, sum, sumPath)
 	return exitCode
+}
+
+// recordCoverage records how much of the run was sampled and every stretch
+// dmon left unsampled, so partial data is never presented as whole-run (#72).
+func recordCoverage(sum *Summary, gaps []sampleGap, t0 time.Time, interval time.Duration) {
+	sum.SamplesExpected = int(sum.WallSeconds / interval.Seconds())
+	if sum.SamplesExpected < 1 {
+		sum.SamplesExpected = 1
+	}
+	n, k := 0, 0
+	for _, e := range sum.primaryEntities() {
+		n += e.Samples
+		k++
+	}
+	cov := 0.0
+	if k > 0 {
+		cov = math.Min(1, float64(n)/float64(k)/float64(sum.SamplesExpected))
+	}
+	sum.SampleCoverage = &cov
+	end := t0.Add(time.Duration(sum.WallSeconds * float64(time.Second)))
+	for _, g := range gaps {
+		e := g.End
+		if e.IsZero() || e.After(end) {
+			e = end
+		}
+		if !g.Start.Before(end) {
+			continue
+		}
+		sum.SamplingGaps = append(sum.SamplingGaps, SamplingGap{
+			StartS: g.Start.Sub(t0).Seconds(), EndS: e.Sub(t0).Seconds(), Reason: g.Reason,
+		})
+		sum.Notes = append(sum.Notes, fmt.Sprintf("no samples from %.1f s to %.1f s: dcgmi dmon %s", g.Start.Sub(t0).Seconds(), e.Sub(t0).Seconds(), g.Reason))
+	}
+	if len(sum.SamplingGaps) > 0 {
+		warnf("sampling was interrupted %d time(s); samples cover %.0f%% of the run (see sampling_gaps in the summary).", len(sum.SamplingGaps), 100*cov)
+	}
 }
 
 func powerIntegral(fields []field, data map[string]*series) (float64, bool) {

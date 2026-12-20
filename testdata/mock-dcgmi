@@ -10,6 +10,11 @@
 #   MOCK_FAIL=1    behave like dcgmi with no nv-hostengine: print an error, exit 255
 #   MOCK_FAIL_STREAM=1  short queries work, a streaming dmon (no -c) fails at once
 #   MOCK_PROF_ERROR=1   a query for profiling fields (1001-1012) errors instead of printing N/A
+#   MOCK_STREAM_EXIT_AFTER=N  a streaming dmon exits with an error after N rows, for the
+#                  first MOCK_STREAM_EXIT_TIMES launches (default 1), as in #72
+#   MOCK_STREAM_STALL_AFTER=N  the first streaming dmon goes silent after N rows, still running
+#   MOCK_STREAM_DEAD_AFTER=N  the first streaming dmon exits after N rows, and every later one
+#                  fails at once, as if the host engine had gone away
 #   MOCK_UNSUPPORTED=1006,...  any query that includes one of these fields fails as
 #                  DCGM 4.7 does on an L40S for fp64_active
 #   MOCK_PCIE_LINK="gen,width"  the negotiated PCIe link, fields 235-238 (default 5,16;
@@ -106,6 +111,15 @@ for i in "${F[@]}"; do
 done
 echo "$hdr"
 echo "$ids_line"
+launch=0
+if [ "$count" -eq 0 ]; then
+  lf="$(dirname "${MOCK_ENERGY:-/tmp/mock_energy}")/stream-launches"
+  launch=$(( $(cat "$lf" 2>/dev/null || echo 0) + 1 )); echo "$launch" > "$lf"
+fi
+if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_DEAD_AFTER:-}" ] && [ "$launch" -gt 1 ]; then
+  echo "Error: Unable to establish a connection to the specified host: localhost" >&2
+  exit 255
+fi
 n=0
 while :; do
   # Like real dcgmi: -i with MIG instances (i:N, instance:N, G/*) gives only
@@ -131,5 +145,16 @@ while :; do
   done
   n=$((n+1))
   [ "$count" -gt 0 ] && [ "$n" -ge "$count" ] && exit 0
+  if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_EXIT_AFTER:-}" ] && [ "$n" -ge "$MOCK_STREAM_EXIT_AFTER" ] && [ "$launch" -le "${MOCK_STREAM_EXIT_TIMES:-1}" ]; then
+    echo "Error: Unable to get field values. Return: Host engine connection invalid/disconnected." >&2
+    exit 1
+  fi
+  if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_DEAD_AFTER:-}" ] && [ "$n" -ge "$MOCK_STREAM_DEAD_AFTER" ]; then
+    echo "Error: Unable to get field values. Return: Host engine connection invalid/disconnected." >&2
+    exit 1
+  fi
+  if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_STALL_AFTER:-}" ] && [ "$n" -ge "$MOCK_STREAM_STALL_AFTER" ] && [ "$launch" -eq 1 ]; then
+    sleep 3600
+  fi
   sleep "$(awk "BEGIN{print $ms/1000}")"
 done

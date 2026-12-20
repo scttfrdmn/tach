@@ -24,6 +24,7 @@ var update = flag.Bool("update", false, "rewrite testdata/golden and testdata/co
 func normalize(s *Summary) {
 	s.TachVersion, s.Start, s.Hostname, s.CSV = "", "", "", ""
 	s.WallSeconds = 0
+	s.SamplesExpected, s.SampleCoverage = 0, nil // follow wall time
 	for i := range s.Entities {
 		s.Entities[i].Samples = 0
 		for k, st := range s.Entities[i].Fields {
