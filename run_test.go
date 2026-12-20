@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -521,7 +522,9 @@ func TestRunNoSamplesIsFlagged(t *testing.T) {
 	if !hasCode(s, "no_samples") || !strings.HasPrefix(s.Verdict, "no data") {
 		t.Fatalf("findings %+v verdict %q", s.Findings, s.Verdict)
 	}
-	if len(s.Notes) != 1 || !strings.Contains(s.Notes[0], "host engine connection lost") {
+	// The sampling gap (with the restart count) and the no-samples note both
+	// carry dmon's error.
+	if n := len(s.Notes); n == 0 || !strings.Contains(s.Notes[n-1], "no samples recorded") || !strings.Contains(s.Notes[n-1], "host engine connection lost") {
 		t.Fatalf("notes %q", s.Notes)
 	}
 }
@@ -674,5 +677,76 @@ func TestEnergyWindowMatchesWallTime(t *testing.T) {
 	want := 250.5 * s.WallSeconds
 	if s.EnergyMethod != "counter" || math.Abs(s.EnergyJoules-want) > 0.15*want {
 		t.Fatalf("energy %.0f J over %.2f s wall, want %.0f J ±15%%", s.EnergyJoules, s.WallSeconds, want)
+	}
+}
+
+// TestSamplerRestartsAfterDmonExit reproduces #72: a streaming dmon exits
+// with an error mid-run. tach must record the gap with dmon's error, restart
+// it, and keep sampling to the end of the run.
+func TestSamplerRestartsAfterDmonExit(t *testing.T) {
+	t.Parallel()
+	r := runTach(t, []string{"MOCK_STREAM_EXIT_AFTER=2"}, "--", "sleep", "7")
+	s := r.sum
+	if len(s.SamplingGaps) != 1 || !strings.Contains(s.SamplingGaps[0].Reason, "Host engine connection invalid") {
+		t.Fatalf("gaps %+v", s.SamplingGaps)
+	}
+	g := s.SamplingGaps[0]
+	if g.StartS < 0.5 || g.EndS <= g.StartS || g.EndS > 5 {
+		t.Fatalf("gap %+v", g)
+	}
+	last, err := strconv.ParseFloat(r.rows[len(r.rows)-1][1], 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sampling resumed and ran to the end of the command.
+	if last < s.WallSeconds-1.5 || s.SampleCoverage == nil || *s.SampleCoverage < 0.6 {
+		t.Fatalf("last row %.1f s of %.1f s, coverage %v", last, s.WallSeconds, s.SampleCoverage)
+	}
+	if len(s.Notes) == 0 || !strings.Contains(s.Notes[0], "no samples from") {
+		t.Fatalf("notes %q", s.Notes)
+	}
+}
+
+// TestSamplerRestartsAfterDmonStall: dmon stays alive but prints nothing.
+// minStall is shortened, so this test must not run in parallel.
+func TestSamplerRestartsAfterDmonStall(t *testing.T) {
+	old := minStall
+	minStall = time.Second
+	defer func() { minStall = old }()
+	r := runTach(t, []string{"MOCK_STREAM_STALL_AFTER=3"}, "--interval", "100ms", "--", "sleep", "6")
+	s := r.sum
+	if len(s.SamplingGaps) != 1 || !strings.Contains(s.SamplingGaps[0].Reason, "no output for") {
+		t.Fatalf("gaps %+v", s.SamplingGaps)
+	}
+	last, _ := strconv.ParseFloat(r.rows[len(r.rows)-1][1], 64)
+	if last < s.WallSeconds-1.5 {
+		t.Fatalf("sampling did not resume: last row %.1f s of %.1f s", last, s.WallSeconds)
+	}
+}
+
+// TestPartialSamplingFinding: dmon keeps failing, so most of the run is
+// unsampled; the summary must say so instead of presenting it as whole-run.
+func TestPartialSamplingFinding(t *testing.T) {
+	t.Parallel()
+	r := runTach(t, []string{"MOCK_STREAM_DEAD_AFTER=3"}, "--", "sleep", "12")
+	s := r.sum
+	if s.SamplesExpected < 10 || s.SampleCoverage == nil || *s.SampleCoverage >= 0.5 {
+		t.Fatalf("expected %d coverage %v", s.SamplesExpected, s.SampleCoverage)
+	}
+	if !hasCode(s, "partial_sampling") || !strings.HasPrefix(s.Verdict, "partial sampling") {
+		t.Fatalf("findings %+v verdict %q", s.Findings, s.Verdict)
+	}
+	// One gap, open to the end, with the failed restarts counted in it.
+	if len(s.SamplingGaps) != 1 || !strings.Contains(s.SamplingGaps[0].Reason, "still failing after") || s.SamplingGaps[0].EndS < s.WallSeconds-0.5 {
+		t.Fatalf("gaps %+v (wall %.1f)", s.SamplingGaps, s.WallSeconds)
+	}
+}
+
+// TestFullCoverageHasNoGaps: an uneventful run reports full coverage and no gaps.
+func TestFullCoverageHasNoGaps(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, nil, "--", "sleep", "5").sum
+	if len(s.SamplingGaps) != 0 || s.SampleCoverage == nil || *s.SampleCoverage < 0.9 || hasCode(s, "partial_sampling") {
+		t.Fatalf("gaps %v coverage %v findings %+v", s.SamplingGaps, s.SampleCoverage, s.Findings)
 	}
 }

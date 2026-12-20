@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -287,12 +288,39 @@ func migParents(bin string) (map[string]string, error) {
 	return m, nil
 }
 
-// sampler runs a streaming `dcgmi dmon` and delivers timestamped rows.
+// sampler runs a streaming `dcgmi dmon` for the whole run and delivers
+// timestamped rows. dmon can exit or go silent mid-run (#72: 9-75% of some
+// runs sampled, with no warning), so the sampler supervises it: when dmon
+// exits, or prints nothing for stallAfter while the command still runs, the
+// gap is recorded with dmon's own error and dmon is started again.
 type sampler struct {
-	cmd    *exec.Cmd
-	done   chan struct{}
-	stderr tailBuffer
+	bin      string
+	args     []string
+	nfields  int
+	stall    time.Duration
+	onRow    func(time.Time, row)
+	stopCh   chan struct{}
+	done     chan struct{}
+	stopOnce sync.Once
+
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	stderr  *tailBuffer
+	lastRow time.Time
+	gaps    []sampleGap
+	open    int // index of the gap waiting for its first row, or -1
 }
+
+// sampleGap is a stretch of the run with no samples. End is zero if sampling
+// never resumed.
+type sampleGap struct {
+	Start, End time.Time
+	Reason     string
+}
+
+// minStall is the shortest silence treated as a hung dmon; the threshold is
+// the larger of this and ten sample intervals. A var so tests can shorten it.
+var minStall = 15 * time.Second
 
 // tailBuffer keeps the last few KiB written to it: enough of dmon's stderr to
 // explain a failure, bounded however long the run.
@@ -320,49 +348,190 @@ func (t *tailBuffer) String() string {
 }
 
 func startSampler(bin string, fields []field, interval time.Duration, entities string, onRow func(time.Time, row)) (*sampler, error) {
-	cmd := exec.Command(bin, dmonArgs(fields, int(interval/time.Millisecond), 0, entities)...)
-	stdout, err := cmd.StdoutPipe()
+	s := &sampler{
+		bin:     bin,
+		args:    dmonArgs(fields, int(interval/time.Millisecond), 0, entities),
+		nfields: len(fields),
+		stall:   max(minStall, 10*interval),
+		onRow:   onRow,
+		stopCh:  make(chan struct{}),
+		done:    make(chan struct{}),
+		open:    -1,
+	}
+	cmd, rd, err := s.launch()
 	if err != nil {
 		return nil, err
 	}
-	s := &sampler{cmd: cmd, done: make(chan struct{})}
-	cmd.Stderr = &s.stderr
+	go s.supervise(cmd, rd)
+	return s, nil
+}
+
+// launch starts one dmon and a reader for its rows; rd closes at end of output.
+func (s *sampler) launch() (*exec.Cmd, chan struct{}, error) {
+	cmd := exec.Command(s.bin, s.args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	tb := &tailBuffer{}
+	cmd.Stderr = tb
 	// Its own process group, so a Ctrl-C meant for the wrapped command does
 	// not stop sampling while that command shuts down. tach stops it in
 	// stop(); if tach dies first, dmon exits on its next write to the pipe.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start dcgmi dmon: %w", err)
+		return nil, nil, fmt.Errorf("start dcgmi dmon: %w", err)
 	}
+	s.mu.Lock()
+	s.cmd, s.stderr, s.lastRow = cmd, tb, time.Now()
+	s.mu.Unlock()
+	rd := make(chan struct{})
 	go func() {
-		defer close(s.done)
+		defer close(rd)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 64*1024), 1024*1024)
 		for sc.Scan() {
-			if r, ok := parseDmonLine(sc.Text(), len(fields)); ok {
-				onRow(time.Now(), r)
+			if r, ok := parseDmonLine(sc.Text(), s.nfields); ok {
+				s.row(time.Now(), r)
 			}
 		}
 	}()
-	return s, nil
+	return cmd, rd, nil
 }
 
-// stop interrupts dmon's process group and waits for the reader to drain.
-// The group, not just the pid: a dcgmi wrapper script (or anything dmon
-// spawns) gets the signal too, instead of waiting out the kill timeout.
-func (s *sampler) stop() {
-	if s.cmd.Process != nil {
-		if sig, ok := interruptSignal.(syscall.Signal); ok {
-			_ = syscall.Kill(-s.cmd.Process.Pid, sig)
+func (s *sampler) row(ts time.Time, r row) {
+	s.mu.Lock()
+	s.lastRow = ts
+	if s.open >= 0 {
+		s.gaps[s.open].End = ts
+		s.open = -1
+	}
+	s.mu.Unlock()
+	s.onRow(ts, r)
+}
+
+// supervise waits on the running dmon and restarts it when it exits or
+// stalls, until stop.
+func (s *sampler) supervise(cmd *exec.Cmd, rd chan struct{}) {
+	defer close(s.done)
+	failures := 0
+	for {
+		reason, stopped := s.wait(cmd, rd)
+		if stopped {
+			return
+		}
+		// A restart that dies before its first row extends the open gap
+		// rather than starting an overlapping one.
+		s.mu.Lock()
+		hadRows := s.open < 0
+		if hadRows {
+			failures = 0
+			s.gaps = append(s.gaps, sampleGap{Start: s.lastRow, Reason: reason})
+			s.open = len(s.gaps) - 1
 		} else {
-			_ = s.cmd.Process.Signal(interruptSignal)
+			failures++
+			s.gaps[s.open].Reason = fmt.Sprintf("%s (still failing after %d restart(s))", reason, failures)
+		}
+		s.mu.Unlock()
+		warnf("dcgmi dmon stopped mid-run (%s); restarting it.", reason)
+		backoff := min(time.Second<<min(failures, 5), 30*time.Second)
+		for {
+			select {
+			case <-s.stopCh:
+				return
+			case <-time.After(backoff):
+			}
+			var err error
+			if cmd, rd, err = s.launch(); err == nil {
+				break
+			}
+			s.mu.Lock()
+			s.gaps[s.open].Reason += "; restart failed: " + err.Error()
+			s.mu.Unlock()
+			backoff = min(2*backoff, 30*time.Second)
 		}
 	}
-	select {
-	case <-s.done:
-	case <-time.After(3 * time.Second):
-		_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
-		<-s.done
+}
+
+// wait blocks until dmon ends, stalls, or stop is called. It returns why dmon
+// ended, or stopped=true when tach is stopping it.
+func (s *sampler) wait(cmd *exec.Cmd, rd chan struct{}) (reason string, stopped bool) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-rd:
+			err := cmd.Wait()
+			return exitReason(err, s.lastStderr()), false
+		case <-s.stopCh:
+			signalGroup(cmd, interruptSignal)
+			select {
+			case <-rd:
+			case <-time.After(3 * time.Second):
+				signalGroup(cmd, syscall.SIGKILL)
+				<-rd
+			}
+			_ = cmd.Wait()
+			return "", true
+		case <-tick.C:
+			s.mu.Lock()
+			quiet := time.Since(s.lastRow)
+			s.mu.Unlock()
+			if quiet >= s.stall {
+				signalGroup(cmd, syscall.SIGKILL)
+				<-rd
+				_ = cmd.Wait()
+				return fmt.Sprintf("no output for %s with dmon still running", quiet.Round(time.Second)), false
+			}
+		}
 	}
-	_ = s.cmd.Wait()
+}
+
+// exitReason describes how dmon ended, with the last line of its stderr.
+func exitReason(err error, stderr string) string {
+	why := "exited"
+	if err != nil {
+		why = "exited: " + err.Error()
+	}
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
+		why += ": " + last
+	}
+	return why
+}
+
+// signalGroup signals dmon's process group, so a dcgmi wrapper script (or
+// anything dmon spawns) gets the signal too.
+func signalGroup(cmd *exec.Cmd, sig os.Signal) {
+	if cmd.Process == nil {
+		return
+	}
+	if ss, ok := sig.(syscall.Signal); ok {
+		_ = syscall.Kill(-cmd.Process.Pid, ss)
+		return
+	}
+	_ = cmd.Process.Signal(sig)
+}
+
+// stop ends sampling and waits for the last rows to drain.
+func (s *sampler) stop() {
+	s.stopOnce.Do(func() { close(s.stopCh) })
+	<-s.done
+}
+
+// lastStderr is the stderr tail of the most recent dmon.
+func (s *sampler) lastStderr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stderr == nil {
+		return ""
+	}
+	return s.stderr.String()
+}
+
+// sampleGaps returns the recorded gaps.
+func (s *sampler) sampleGaps() []sampleGap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]sampleGap(nil), s.gaps...)
 }

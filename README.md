@@ -51,6 +51,7 @@ The summary's main keys:
 | `energy_joules`, `energy_method`, `energy_note` | energy and how it was measured |
 | `pcie_linerate_gbs`, `pcie_link`, `pcie_linerate_source` | with `--pcie` |
 | `unsupported_fields`, `notes` | fields the GPU lacks; anything tach had to say about the run |
+| `samples_expected`, `sample_coverage`, `sampling_gaps[]` (`start_s`, `end_s`, `reason`) | how much of the run was sampled; each stretch without samples and dmon's error for it |
 | `work`, `unit`, `price_per_hour`, `per_unit` (`seconds`, `joules`, `dollars`) | from `--work`/`--unit`/`--price-per-hour` or `tach annotate` |
 | `findings[]` | `code` (stable identifier, as in the table below) and `text` (for people; may change) |
 | `verdict` | the findings as one line |
@@ -58,6 +59,8 @@ The summary's main keys:
 `testdata/contract/summary-fields.txt` lists every path, and a test keeps it current: paths are added, never renamed or removed.
 
 Energy comes from the DCGM energy counter (`DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION`) as a start/stop delta per whole GPU. It includes anything else running on those GPUs. When the counter is unavailable tach integrates sampled power and records `energy_method: power-integral`.
+
+If `dcgmi dmon` exits mid-run, or stays alive but prints nothing for the larger of 15 s and ten intervals, tach warns with dmon's own error, records the stretch in `sampling_gaps`, and starts dmon again (backing off up to 30 s while it keeps failing). `sample_coverage` says how much of the run the samples cover.
 
 tach's exit code is the wrapped command's exit code; a command killed by signal N gives 128+N, as a shell reports it.
 
@@ -82,6 +85,7 @@ FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_a
 | `memory_headroom` | peak fb_used < 25% of installed | A smaller GPU or MIG slice fits |
 | `no_dcp` | profiling fields unavailable | Device-level read only |
 | `no_samples` | dcgmi returned no data during the run | Nothing measured; dcgmi's message is in `notes` |
+| `partial_sampling` | samples cover < 90% of the run | dcgmi dmon stopped mid-run (`sampling_gaps` gives when and why); the other findings describe the sampled part only |
 
 ## Per-unit figures and reports
 

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sampling no longer stops silently partway through a run** (#72). If `dcgmi dmon` exits
+  mid-run, or stays alive but prints nothing for the larger of 15 s and ten intervals, tach
+  warns with dmon's own error, records the stretch, and starts dmon again with backoff. Seen on
+  8x H200 and RTX PRO 6000 runs that sampled only 7-75% of the run with no warning.
+
+### Added
+
+- Summary fields `samples_expected`, `sample_coverage` and `sampling_gaps` (`start_s`,
+  `end_s`, `reason`), and a `partial_sampling` finding when samples cover less than 90% of the
+  run, so partial data is never presented as whole-run (#72).
+
 ## [0.1.1] - 2026-10-31
 
 ### Changed

@@ -45,6 +45,12 @@ per_unit.joules
 per_unit.seconds
 price_per_hour
 profile
+sample_coverage
+samples_expected
+sampling_gaps
+sampling_gaps[].end_s
+sampling_gaps[].reason
+sampling_gaps[].start_s
 start
 tach_version
 unit
