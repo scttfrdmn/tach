@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A sampling gap's reason names the likely cause for dmon's known exit statuses: 235 (host
+  engine went away, e.g. `nvidia-dcgm` restarted by unattended-upgrade/needrestart, the cause
+  measured for #72), 245 (DCGM request timeout), 242 (no data). README says how to avoid the
+  restarts on fresh instances.
+
 ## [0.1.2] - 2026-12-20
 
 ### Fixed

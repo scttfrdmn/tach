@@ -146,12 +146,12 @@ while :; do
   n=$((n+1))
   [ "$count" -gt 0 ] && [ "$n" -ge "$count" ] && exit 0
   if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_EXIT_AFTER:-}" ] && [ "$n" -ge "$MOCK_STREAM_EXIT_AFTER" ] && [ "$launch" -le "${MOCK_STREAM_EXIT_TIMES:-1}" ]; then
-    echo "Error: Unable to get field values. Return: Host engine connection invalid/disconnected." >&2
-    exit 1
+    echo "Error getting values information. Return -21: Host engine connection invalid/disconnected" >&2
+    exit 235
   fi
   if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_DEAD_AFTER:-}" ] && [ "$n" -ge "$MOCK_STREAM_DEAD_AFTER" ]; then
-    echo "Error: Unable to get field values. Return: Host engine connection invalid/disconnected." >&2
-    exit 1
+    echo "Error getting values information. Return -21: Host engine connection invalid/disconnected" >&2
+    exit 235  # dmon's status for DCGM_ST_CONNECTION_NOT_VALID, as on a g7e when nvidia-dcgm restarted (#72)
   fi
   if [ "$count" -eq 0 ] && [ -n "${MOCK_STREAM_STALL_AFTER:-}" ] && [ "$n" -ge "$MOCK_STREAM_STALL_AFTER" ] && [ "$launch" -eq 1 ]; then
     sleep 3600
