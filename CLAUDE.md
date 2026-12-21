@@ -35,6 +35,8 @@ board, not in local files.
 ## Hardware runs
 
 Spot instances where available, a short TTL on every instance, terminate when done. Deep Learning Base GPU AMI (has DCGM); start `nv-hostengine` as root.
+On a fresh instance, stop `unattended-upgrades`, `apt-daily.timer` and `apt-daily-upgrade.timer` before
+measuring: needrestart restarts `nvidia-dcgm` after library upgrades, which gaps every dmon (#72).
 Build tach on the instance or cross-compile (`make build-arm64` for g5g).
 
 ## Context
