@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -513,7 +514,18 @@ func procState(cmd *exec.Cmd) string {
 	return fmt.Sprintf(" (state %s, wchan %s)", state, strings.TrimSpace(string(wchan)))
 }
 
-// exitReason describes how dmon ended, with the last line of its stderr.
+// dmonExitHints names the likely cause for dmon's known exit statuses (its
+// DCGM return code, as 8 bits). 235 was measured on a g7e.2xlarge: needrestart,
+// run by unattended-upgrade after library upgrades on a fresh instance,
+// restarted nvidia-dcgm.service and every dmon lost its host engine (#72).
+var dmonExitHints = map[int]string{
+	235: "the DCGM host engine went away (nvidia-dcgm restarted or crashed; on a fresh instance often unattended-upgrade/needrestart)",
+	245: "a DCGM request timed out after 60 s (host engine busy or wedged)",
+	242: "DCGM returned no data",
+}
+
+// exitReason describes how dmon ended, with the last line of its stderr and,
+// for a known exit status, the likely cause.
 func exitReason(err error, stderr string) string {
 	why := "exited"
 	if err != nil {
@@ -522,6 +534,12 @@ func exitReason(err error, stderr string) string {
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
 		why += ": " + last
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if hint, ok := dmonExitHints[ee.ExitCode()]; ok {
+			why += " [" + hint + "]"
+		}
 	}
 	return why
 }

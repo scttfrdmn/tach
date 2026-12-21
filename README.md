@@ -62,6 +62,8 @@ Energy comes from the DCGM energy counter (`DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION
 
 If `dcgmi dmon` exits mid-run, or stays alive but prints nothing for the larger of 15 s and ten intervals, tach warns with dmon's own error, records the stretch in `sampling_gaps`, and starts dmon again (backing off up to 30 s while it keeps failing). `sample_coverage` says how much of the run the samples cover.
 
+On a freshly launched instance, unattended-upgrade can restart `nvidia-dcgm` within the first half hour (needrestart, after library upgrades). tach recovers in about 2 s and records each gap, with a hint naming that cause. For gap-free runs, stop it first: `sudo systemctl stop unattended-upgrades apt-daily.timer apt-daily-upgrade.timer`.
+
 tach's exit code is the wrapped command's exit code; a command killed by signal N gives 128+N, as a shell reports it.
 
 ## Findings

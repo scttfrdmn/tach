@@ -298,3 +298,14 @@ func TestProcStateParses(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestExitReasonHints(t *testing.T) {
+	err := exec.Command("sh", "-c", "exit 235").Run()
+	got := exitReason(err, "Error getting values information. Return -21: Host engine connection invalid/disconnected\n")
+	if !strings.Contains(got, "exit status 235") || !strings.Contains(got, "Return -21") || !strings.Contains(got, "host engine went away") {
+		t.Fatalf("%q", got)
+	}
+	if got := exitReason(exec.Command("sh", "-c", "exit 3").Run(), ""); strings.Contains(got, "[") {
+		t.Fatalf("unknown status got a hint: %q", got)
+	}
+}

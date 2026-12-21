@@ -687,7 +687,7 @@ func TestSamplerRestartsAfterDmonExit(t *testing.T) {
 	t.Parallel()
 	r := runTach(t, []string{"MOCK_STREAM_EXIT_AFTER=2"}, "--", "sleep", "7")
 	s := r.sum
-	if len(s.SamplingGaps) != 1 || !strings.Contains(s.SamplingGaps[0].Reason, "Host engine connection invalid") {
+	if len(s.SamplingGaps) != 1 || !strings.Contains(s.SamplingGaps[0].Reason, "Host engine connection invalid") || !strings.Contains(s.SamplingGaps[0].Reason, "host engine went away") {
 		t.Fatalf("gaps %+v", s.SamplingGaps)
 	}
 	g := s.SamplingGaps[0]
