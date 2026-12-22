@@ -137,8 +137,7 @@ func cmdRun(argv []string) int {
 	}
 	dcp, err := probeDCGM(*dcgmiBin, *entities)
 	if err != nil {
-		fatalf("dcgmi cannot read the GPUs, so nothing would be measured: %v\n"+
-			"  Is nv-hostengine running? Start it with `sudo systemctl --now enable nvidia-dcgm` or `sudo nv-hostengine`.", err)
+		fatalf("dcgmi cannot read the GPUs, so nothing would be measured: %v\n  %s", err, dcgmiUnusableHint(err))
 	}
 	if !dcp {
 		warnf("DCGM profiling fields are unavailable (needs a datacenter GPU and nv-hostengine running as root).")
@@ -304,6 +303,18 @@ func cmdRun(argv []string) int {
 	}
 	printHuman(os.Stderr, sum, sumPath)
 	return exitCode
+}
+
+// dcgmiUnusableHint suggests what to check when dcgmi cannot read the GPUs.
+// DCGM's "empty group" (-35) means the host engine is running but has no
+// GPUs, as on a host without one (#80); anything else is most often a host
+// engine that is not running.
+func dcgmiUnusableHint(err error) string {
+	msg := err.Error()
+	if strings.Contains(msg, "Return -35") || strings.Contains(msg, "group is empty") {
+		return "DCGM is running but found no GPUs on this host (or none matching --entities). Check `nvidia-smi -L` and `dcgmi discovery -l`."
+	}
+	return "Is nv-hostengine running? Start it with `sudo systemctl --now enable nvidia-dcgm` or `sudo nv-hostengine`."
 }
 
 // recordCoverage records how much of the run was sampled and every stretch

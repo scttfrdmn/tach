@@ -1,0 +1,33 @@
+### g6.4xlarge (NVIDIA L4), driver 620.70.10, AL2023 Base OSS DLAMI; captured downstream 2026-12-22
+### dcgmi --version
+
+dcgmi  version: 4.8.0
+
+
+### dcgmi profile -l -i 0
++----------------+----------+------------------------------------------------------+
+| Group.Subgroup | Field ID | Field Tag                                            |
++----------------+----------+------------------------------------------------------+
+| A.1            | 1002     | sm_active                                            |
+| A.1            | 1003     | sm_occupancy                                         |
+| A.1            | 1004     | tensor_active                                        |
+| A.1            | 1007     | fp32_active                                          |
+| A.3            | 1008     | fp16_active                                          |
+| B.0            | 1005     | dram_active                                          |
+| C.0            | 1009     | pcie_tx_bytes_per_second                             |
+| C.0            | 1010     | pcie_rx_bytes_per_second                             |
+| D.0            | 1001     | gr_engine_active                                     |
++----------------+----------+------------------------------------------------------+
+
+### dcgmi dmon -e 1002,1003,1004,1005,1006,1007,1013,1014,250,252,155 -d 1000 -c 5   (Ada: rejected, includes unsupported 1006/1013/1014)
+#Entity         1002         1003         1004         1005         1006         1007         1013         1014         250               252               155               156                     
+ID                                                                                                                                                           W                 mJ                     
+Error setting watches. Result: -6: Feature not supported
+
+
+### dcgmi dmon -e 1002,155,156,203,252 -d 1000 -c 5   (DCGM 4.8: numeric field IDs in the header)
+#Entity         1002         155               156                     203               252               
+ID                            W                 mJ                                                         
+GPU 0           0.000        28.856            1167523                 0                 0                 
+GPU 0           0.000        34.400            1202041                 0                 0                 
+GPU 0           0.000        34.987            1236772                 0                 0                 

@@ -750,3 +750,23 @@ func TestFullCoverageHasNoGaps(t *testing.T) {
 		t.Fatalf("gaps %v coverage %v findings %+v", s.SamplingGaps, s.SampleCoverage, s.Findings)
 	}
 }
+
+// TestRunNoGPUs: the host engine runs but DCGM has no GPUs (#80). tach must
+// refuse, and say so instead of blaming nv-hostengine.
+func TestRunNoGPUs(t *testing.T) {
+	t.Parallel()
+	code, _, stderr := execTach(t, "--dcgmi", mockDcgmi(t, "MOCK_NO_GPUS=1"), "--no-imds", "--csv", filepath.Join(t.TempDir(), "x.csv"), "--", "true")
+	if code != 1 || !strings.Contains(stderr, "found no GPUs") || strings.Contains(stderr, "Is nv-hostengine running") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+// TestRunDCGM48Headers: DCGM 4.8 prints numeric field IDs in dmon headers;
+// rows are unchanged, so a run reads the same.
+func TestRunDCGM48Headers(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, []string{"MOCK_DCGM48=1"}, "--", "sleep", "1.1").sum
+	if !s.DCP || entity(t, s, "GPU", "0").Fields["sm_active"].Mean != 0.85 {
+		t.Fatalf("dcp %v fields %v", s.DCP, s.Entities)
+	}
+}

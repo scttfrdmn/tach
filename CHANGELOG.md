@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On a host where DCGM runs but finds no GPUs, tach now says so instead of asking whether
+  nv-hostengine is running (DCGM's -35 "empty group", #80).
+- Checked against DCGM 4.8.0 (numeric field IDs in dmon headers): no change needed; captures
+  added as test fixtures (#76).
+
 ### Changed
 
 - A sampling gap's reason names the likely cause for dmon's known exit statuses: 235 (host
