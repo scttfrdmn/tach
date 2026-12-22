@@ -120,7 +120,7 @@ The link rate is an upper bound, not the rate a host can reach. On p5.4xlarge th
 
 ## Validation status
 
-Measured with DCGM 4.7 on four GPUs: H100 (p5.4xlarge), RTX PRO 6000 Blackwell (g7e.2xlarge), L40S (g6e.xlarge) and GeForce RTX 5090.
+Measured with DCGM 4.7 on four GPUs: H100 (p5.4xlarge), RTX PRO 6000 Blackwell (g7e.2xlarge), L40S (g6e.xlarge) and GeForce RTX 5090. DCGM 4.8.0, which prints numeric field IDs in dmon's headers, has been measured on L4 (g6.4xlarge, 4×L4 g6.12xlarge) and L40S (g6e.2xlarge): full coverage, with the same unsupported fields on Ada.
 
 | Checked on hardware | Result |
 | --- | --- |

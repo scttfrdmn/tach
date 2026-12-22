@@ -1,0 +1,5 @@
+### c7i.large (no GPU), DCGM 4.8.0 running; captured downstream 2026-12-22 (#80)
+### dcgmi dmon -e 1002,155,156,203,252 -d 1000 -c 5
+#Entity         1002         155               156                     203               252               
+ID                            W                 mJ                                                         
+Error getting values information. Return -35: The specified group is empty, and this operation is incompatible with an empty group

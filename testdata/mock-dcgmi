@@ -8,6 +8,9 @@
 #   MOCK_ENERGY_CLOCK=1  the energy counter follows wall time at a constant
 #                  250.5 W (mJ = 250500 x Unix seconds), like a real counter
 #   MOCK_FAIL=1    behave like dcgmi with no nv-hostengine: print an error, exit 255
+#   MOCK_NO_GPUS=1  host engine running, no GPUs: dmon prints its header, then DCGM's
+#                  -35 "empty group" error, exit 221 (DCGM 4.8 on a c7i.large, #80)
+#   MOCK_DCGM48=1  headers as DCGM 4.8 prints them: numeric field IDs, not tags
 #   MOCK_FAIL_STREAM=1  short queries work, a streaming dmon (no -c) fails at once
 #   MOCK_PROF_ERROR=1   a query for profiling fields (1001-1012) errors instead of printing N/A
 #   MOCK_STREAM_EXIT_AFTER=N  a streaming dmon exits with an error after N rows, for the
@@ -106,11 +109,16 @@ width() { if [ "$1" -ge 1001 ] && [ "$1" -le 1099 ]; then echo 13; elif [ "$1" =
 hdr=$(printf '%-16s' '#Entity'); ids_line=$(printf '%-16s' 'ID')
 for i in "${F[@]}"; do
   w=$(width "$i")
-  hdr="$hdr$(printf "%-${w}s" "$(tag "$i")")"
+  if [ "${MOCK_DCGM48:-0}" = "1" ]; then t=$i; else t=$(tag "$i"); fi
+  hdr="$hdr$(printf "%-${w}s" "$t")"
   ids_line="$ids_line$(printf "%-${w}s" "$(unit "$i")")"
 done
 echo "$hdr"
 echo "$ids_line"
+if [ "${MOCK_NO_GPUS:-0}" = "1" ]; then
+  echo "Error getting values information. Return -35: The specified group is empty, and this operation is incompatible with an empty group"
+  exit 221
+fi
 launch=0
 if [ "$count" -eq 0 ]; then
   lf="$(dirname "${MOCK_ENERGY:-/tmp/mock_energy}")/stream-launches"
