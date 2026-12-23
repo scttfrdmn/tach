@@ -7,20 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [0.1.3] - 2026-12-22
 
-- Energy is reported as unavailable (`energy_method: none`), not 0 J, when the counter is
-  absent and power is blank in every sample, as on a g6f vGPU guest (#8).
-- The device-only warning and `no_dcp` text no longer blame "a datacenter GPU and
-  nv-hostengine as root": the measured case was a vGPU, on a datacenter GPU with a root host
-  engine (#8).
-- `partial_sampling` is judged only on runs of 30 s or more. dmon's startup alone pushed a 2 s
-  run at 200 ms below 90% coverage.
-
-- On a host where DCGM runs but finds no GPUs, tach now says so instead of asking whether
-  nv-hostengine is running (DCGM's -35 "empty group", #80).
-- Checked against DCGM 4.8.0 (numeric field IDs in dmon headers): no change needed; captures
-  added as test fixtures (#76).
+Measured since v0.1.2: DCGM 4.8.0 on L4, 4xL4, L40S and RTX PRO 6000; the device-only
+fallback on a vGPU (g6f, L4-6Q); the first runs under MPS; and the root cause of #72.
 
 ### Changed
 
@@ -28,6 +18,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine went away, e.g. `nvidia-dcgm` restarted by unattended-upgrade/needrestart, the cause
   measured for #72), 245 (DCGM request timeout), 242 (no data). README says how to avoid the
   restarts on fresh instances.
+- `partial_sampling` is judged only on runs of 30 s or more. dmon's startup alone pushed a 2 s
+  run at 200 ms below 90% coverage. `sample_coverage` is still reported for every run.
+
+### Fixed
+
+- Energy is reported as unavailable (`energy_method: none`), not 0 J, when the counter is
+  absent and power is blank in every sample, as on a g6f vGPU guest (#8).
+- The device-only warning and `no_dcp` text no longer blame "a datacenter GPU and
+  nv-hostengine as root": the measured case was a vGPU, on a datacenter GPU with a root host
+  engine (#8).
+- On a host where DCGM runs but finds no GPUs, tach now says so instead of asking whether
+  nv-hostengine is running (DCGM's -35 "empty group", #80).
+
+### Added
+
+- Checked against DCGM 4.8.0, which prints numeric field IDs in dmon headers: no change
+  needed; captures added as test fixtures (#76).
+- README: vGPU and MPS section, with the measured g6f behaviour and an MPS packing ladder
+  (whole-GPU view; put the processes' combined work in `--work`).
 
 ## [0.1.2] - 2026-12-20
 
