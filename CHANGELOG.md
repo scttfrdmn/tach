@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Energy is reported as unavailable (`energy_method: none`), not 0 J, when the counter is
+  absent and power is blank in every sample, as on a g6f vGPU guest (#8).
+- The device-only warning and `no_dcp` text no longer blame "a datacenter GPU and
+  nv-hostengine as root": the measured case was a vGPU, on a datacenter GPU with a root host
+  engine (#8).
+- `partial_sampling` is judged only on runs of 30 s or more. dmon's startup alone pushed a 2 s
+  run at 200 ms below 90% coverage.
+
 - On a host where DCGM runs but finds no GPUs, tach now says so instead of asking whether
   nv-hostengine is running (DCGM's -35 "empty group", #80).
 - Checked against DCGM 4.8.0 (numeric field IDs in dmon headers): no change needed; captures

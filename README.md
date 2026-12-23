@@ -87,7 +87,7 @@ FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_a
 | `memory_headroom` | peak fb_used < 25% of installed | A smaller GPU or MIG slice fits |
 | `no_dcp` | profiling fields unavailable | Device-level read only |
 | `no_samples` | dcgmi returned no data during the run | Nothing measured; dcgmi's message is in `notes` |
-| `partial_sampling` | samples cover < 90% of the run | dcgmi dmon stopped mid-run (`sampling_gaps` gives when and why); the other findings describe the sampled part only |
+| `partial_sampling` | samples cover < 90% of a run of 30 s or more | dcgmi dmon stopped mid-run (`sampling_gaps` gives when and why); the other findings describe the sampled part only |
 
 ## Per-unit figures and reports
 
@@ -99,6 +99,12 @@ tach report --format md runs/*.summary.json
 ```
 
 `report` sorts by cost per unit when every run has a price, otherwise by time per unit, otherwise by wall time.
+
+## vGPU and MPS
+
+**vGPU guests** (e.g. g6f, a fractional L4) are not profiled by DCGM. tach falls back to device fields (`dcp: false`, `no_dcp`) and skips the bottleneck findings. Measured on a g6f.2xlarge (L4-6Q): power and the energy counter can be blank there too, and energy is then reported as unavailable (`energy_method: none`). On a time-sliced vGPU, `gpu_util_pct` read 0 in most samples while work progressed, so don't read it as busy time.
+
+**MPS** shares one GPU among processes, and DCGM measures the whole GPU, so tach does too: there is no per-process attribution. Put the processes' combined work in `--work` (e.g. total ns across all N simulations), and the per-unit figures say what the card delivers. Measured on an RTX PRO 6000 with GROMACS at N = 1/2/4/8: sm_active rose 0.47 → 0.86 while aggregate ns/day flattened after N = 4 (3953 → 4008) and J/ns rose 11%. The knee in J/ns or s/ns is the packing to use. `utilization.gpu` read 96–98% at every N.
 
 ## MIG
 

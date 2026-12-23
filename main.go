@@ -140,7 +140,7 @@ func cmdRun(argv []string) int {
 		fatalf("dcgmi cannot read the GPUs, so nothing would be measured: %v\n  %s", err, dcgmiUnusableHint(err))
 	}
 	if !dcp {
-		warnf("DCGM profiling fields are unavailable (needs a datacenter GPU and nv-hostengine running as root).")
+		warnf("DCGM does not profile this GPU (for example a vGPU guest, or a GPU without profiling support): no SM, pipe or DRAM activity.")
 		warnf("Recording device-level metrics only: utilization, memory, power, clocks, energy.")
 		fields = dropProf(fields)
 		sum.DCP = false
@@ -363,13 +363,21 @@ func powerIntegral(fields []field, data map[string]*series) (float64, bool) {
 	if pi < 0 {
 		return 0, false
 	}
+	// ok needs at least one pair of adjacent power samples: a vGPU guest can
+	// report power blank throughout, and that is unknown energy, not 0 J (#8).
 	total, ok := 0.0, false
 	for _, sr := range data {
 		if sr.EntType != "GPU" {
 			continue
 		}
-		total += trapezoid(sr.T, sr.Vals[pi])
-		ok = true
+		v := sr.Vals[pi]
+		for i := 1; i < len(v); i++ {
+			if !math.IsNaN(v[i]) && !math.IsNaN(v[i-1]) {
+				ok = true
+				break
+			}
+		}
+		total += trapezoid(sr.T, v)
 	}
 	return total, ok
 }

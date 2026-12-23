@@ -158,7 +158,7 @@ func hasCode(s *Summary, code string) bool {
 
 func TestRunFP64Scenario(t *testing.T) {
 	t.Parallel()
-	r := runTach(t, nil, "--interval", "200ms", "--work", "10", "--unit", "ns", "--price-per-hour", "2", "--label", "fp64", "--", "sleep", "1.1")
+	r := runTach(t, nil, "--interval", "200ms", "--work", "10", "--unit", "ns", "--price-per-hour", "2", "--label", "fp64", "--", "sleep", "2")
 	s := r.sum
 	if r.code != 0 || s.ExitCode != 0 {
 		t.Fatalf("exit %d / %d", r.code, s.ExitCode)
@@ -166,10 +166,10 @@ func TestRunFP64Scenario(t *testing.T) {
 	if !s.DCP || s.Profile != "triage" || s.IntervalMs != 200 || s.Label != "fp64" {
 		t.Fatalf("run metadata: %+v", s)
 	}
-	if s.TachVersion != version || strings.Join(s.Command, " ") != "sleep 1.1" {
+	if s.TachVersion != version || strings.Join(s.Command, " ") != "sleep 2" {
 		t.Fatalf("version %q command %q", s.TachVersion, s.Command)
 	}
-	if s.WallSeconds < 1.1 || s.WallSeconds > 5 {
+	if s.WallSeconds < 2 || s.WallSeconds > 8 {
 		t.Fatalf("wall %v", s.WallSeconds)
 	}
 
@@ -726,8 +726,11 @@ func TestSamplerRestartsAfterDmonStall(t *testing.T) {
 
 // TestPartialSamplingFinding: dmon keeps failing, so most of the run is
 // unsampled; the summary must say so instead of presenting it as whole-run.
+// minCoverageWall is shortened, so this test must not run in parallel.
 func TestPartialSamplingFinding(t *testing.T) {
-	t.Parallel()
+	old := minCoverageWall
+	minCoverageWall = 5
+	defer func() { minCoverageWall = old }()
 	r := runTach(t, []string{"MOCK_STREAM_DEAD_AFTER=3"}, "--", "sleep", "12")
 	s := r.sum
 	if s.SamplesExpected < 10 || s.SampleCoverage == nil || *s.SampleCoverage >= 0.5 {
@@ -768,5 +771,21 @@ func TestRunDCGM48Headers(t *testing.T) {
 	s := runTach(t, []string{"MOCK_DCGM48=1"}, "--", "sleep", "1.1").sum
 	if !s.DCP || entity(t, s, "GPU", "0").Fields["sm_active"].Mean != 0.85 {
 		t.Fatalf("dcp %v fields %v", s.DCP, s.Entities)
+	}
+}
+
+// TestRunVGPUNoPowerNoEnergy: a g6f vGPU guest (#8) has no profiling, no
+// energy counter and power blank in every sample. Energy is unknown, not 0 J.
+func TestRunVGPUNoPowerNoEnergy(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, []string{"MOCK_NOPROF=1", "MOCK_NOENERGY=1", "MOCK_NOPOWER=1"}, "--work", "1", "--", "sleep", "2").sum
+	if s.DCP || s.EnergyMethod != "none" || s.EnergyJoules != 0 {
+		t.Fatalf("dcp %v energy %v %q", s.DCP, s.EnergyJoules, s.EnergyMethod)
+	}
+	if s.PerUnit == nil || s.PerUnit.Joules != 0 {
+		t.Fatalf("per unit %+v", s.PerUnit)
+	}
+	if !hasCode(s, "no_dcp") || hasCode(s, "starved") || !strings.Contains(s.Findings[0].Text, "vGPU") {
+		t.Fatalf("findings %+v", s.Findings)
 	}
 }

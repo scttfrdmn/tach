@@ -246,6 +246,10 @@ const (
 	thCoverage     = 0.90 // sample coverage below this: findings describe part of the run
 )
 
+// minCoverageWall is the shortest run whose sample coverage is judged. A var
+// so a test can shorten it.
+var minCoverageWall = 30.0
+
 func (s *Summary) analyze() {
 	var fs []Finding
 	add := func(code, format string, a ...any) {
@@ -272,12 +276,13 @@ func (s *Summary) analyze() {
 		add("no_samples", "No samples were recorded: dcgmi dmon returned no data during the run, so there is nothing to analyse. See notes for dcgmi's message.")
 	}
 	// Partial data must not read as whole-run (#72). Short runs are exempt:
-	// with only a few samples expected, one missing is not a gap.
-	if c := s.SampleCoverage; c != nil && len(s.Entities) > 0 && s.SamplesExpected >= 10 && *c < thCoverage {
+	// dmon's ~0.5 s startup is a quarter of a 2 s run at 200 ms, so coverage
+	// is judged only from minCoverageWall up, where startup costs a few %.
+	if c := s.SampleCoverage; c != nil && len(s.Entities) > 0 && s.WallSeconds >= minCoverageWall && s.SamplesExpected >= 10 && *c < thCoverage {
 		add("partial_sampling", "Samples cover %.0f%% of the run (dcgmi dmon stopped %d time(s); see sampling_gaps): the other findings describe the sampled part only.", 100**c, len(s.SamplingGaps))
 	}
 	if !s.DCP {
-		add("no_dcp", "Device-level metrics only. Run nv-hostengine as root on a datacenter GPU for SM, pipe and DRAM activity.")
+		add("no_dcp", "Device-level metrics only: DCGM does not profile this GPU (vGPU guests and some GPUs), so SM, pipe and DRAM activity and the bottleneck findings are unavailable.")
 	}
 
 	if okSM && runSM < thStarved {

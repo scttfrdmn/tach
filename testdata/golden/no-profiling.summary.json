@@ -81,7 +81,7 @@
   "findings": [
     {
       "code": "no_dcp",
-      "text": "Device-level metrics only. Run nv-hostengine as root on a datacenter GPU for SM, pipe and DRAM activity."
+      "text": "Device-level metrics only: DCGM does not profile this GPU (vGPU guests and some GPUs), so SM, pipe and DRAM activity and the bottleneck findings are unavailable."
     },
     {
       "code": "memory_headroom",
