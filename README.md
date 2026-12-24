@@ -48,7 +48,7 @@ The summary's main keys:
 | --- | --- |
 | `tach_version`, `profile`, `command`, `exit_code`, `wall_seconds`, `interval_ms`, `dcp` | the run |
 | `entities[]` | one per GPU or MIG instance: `type` (`GPU`, `GPU-I`), `id`, `samples`, `fields` (per-field `n`, `missing`, `mean`, `p50`, `p95`, `min`, `max` over the whole run), `busy_fraction` and `busy_fields` (the same stats over samples with sm_active ≥ 0.05) |
-| `energy_joules`, `energy_method`, `energy_note` | energy and how it was measured |
+| `energy_joules`, `energy_method`, `energy_note` | energy and how it was measured; with `energy_method: none` energy is unavailable and `energy_joules` is 0 |
 | `pcie_linerate_gbs`, `pcie_link`, `pcie_linerate_source` | with `--pcie` |
 | `unsupported_fields`, `notes` | fields the GPU lacks; anything tach had to say about the run |
 | `samples_expected`, `sample_coverage`, `sampling_gaps[]` (`start_s`, `end_s`, `reason`) | how much of the run was sampled; each stretch without samples and dmon's error for it |
