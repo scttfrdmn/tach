@@ -54,6 +54,12 @@ type Summary struct {
 	// full-rate pipe (#90), and 1 on FP64-class parts. Absent for a GPU tach
 	// has no ratio for; fp64_active is then read unscaled.
 	FP64Scale float64 `json:"fp64_scale,omitempty"`
+	// FP64Ratio is the GPU's FP32:FP64 throughput from the arithmetic table
+	// (2 on FP64-class parts, 64 on L4/L40S/RTX PRO/B300; #93). Absent for a
+	// GPU not in the table. With FP64Scale absent it means DCGM's FP64
+	// counter scale on this GPU is not established: the FP64 verdicts are
+	// withheld rather than guessed.
+	FP64Ratio float64 `json:"fp64_ratio,omitempty"`
 
 	// Requested fields DCGM does not support on this GPU (e.g. fp64_active
 	// on an L40S). They are absent from the CSV and entity stats.
@@ -275,6 +281,10 @@ func (s *Summary) analyze() {
 	fp64Raw, okF64 := s.workMean("fp64_active")
 	scale := s.fp64ScaleOr1()
 	reduced := scale > 1
+	// A GPU in the table whose FP64 counter scale is unmeasured (B300,
+	// Rubin): no FP64 verdict, since a wrong scale reads FP64-bound code as
+	// FP64-free (#90).
+	withheld := s.FP64Ratio > 0 && s.FP64Scale == 0
 	// fp64Pipe is the share of this GPU's own FP64 units busy (#90).
 	fp64Pipe := math.Min(1, fp64Raw*scale)
 	fp64Tensor, okF64T := s.fp64Tensor()
@@ -336,7 +346,7 @@ func (s *Summary) analyze() {
 	if okDRAM && dram >= thMemBoundDRAM && pipe < thPipeLow {
 		add("memory_bound", "DRAM active %.2f with compute pipes below %.2f: memory-bandwidth-bound. Choose GPUs on GB/s, not FLOPs.", dram, thPipeLow)
 	}
-	fp64Required := okF64 && ((!reduced && fp64 >= thFP64Used) || (reduced && fp64Pipe >= thFP64ReducedBound))
+	fp64Required := okF64 && !withheld && ((!reduced && fp64 >= thFP64Used) || (reduced && fp64Pipe >= thFP64ReducedBound))
 	switch {
 	case !s.wantsFP64():
 	case fp64Required && reduced:
@@ -345,6 +355,8 @@ func (s *Summary) analyze() {
 		add("fp64_required", "FP64 active %.2f (FP64 pipe %.2f, FP64 on tensor cores %.2f): FP64 is on the critical path. Needs A100, H100/H200 or B200 (1:2 FP64); L4, L40S, RTX PRO and B300 run FP64 at about 1:64.", fp64, fp64Pipe, fp64Tensor)
 	case unattributed:
 		add("fp64_unmeasured", "SMs active %.2f but no measured pipe accounts for it (all below %.2f): this GPU's counters do not show FP64 work, so FP64 need cannot be judged here. Check the code's precision before choosing hardware.", sm, thUnattributed)
+	case withheld:
+		// The notes say why: the FP64 counter scale is not established here.
 	case okF64 && fp64 < thFP64Unused && (okF64T || !okT || tensor < thTensorIdle):
 		// Without the imma/hmma split, busy tensor cores could be FP64 (DMMA).
 		add("fp64_unused", "FP64 active %.3f: the code does not need an FP64-class GPU.", fp64)

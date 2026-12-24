@@ -541,6 +541,8 @@
   "energy_joules": 500,
   "energy_method": "counter",
   "energy_note": "MIG instances have no energy counter of their own: whole-GPU counter delta of the GPU(s) hosting them; includes the other instances and any other work on those GPUs",
+  "fp64_scale": 1,
+  "fp64_ratio": 2,
   "findings": [
     {
       "code": "fp64_required",

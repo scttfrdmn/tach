@@ -32,6 +32,7 @@ exit_code
 findings
 findings[].code
 findings[].text
+fp64_ratio
 fp64_scale
 hostname
 instance_type

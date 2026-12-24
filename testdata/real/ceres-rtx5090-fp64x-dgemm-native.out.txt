@@ -1,0 +1,4 @@
+/home/scttfrdmn/tach-val/venv/lib/python3.13/site-packages/torch/_subclasses/functional_tensor.py:377: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:82.)
+  cpu = _conversion_method_template(device=torch.device("cpu"))
+dtype=fp64 size=8192 device=cuda gpu="NVIDIA GeForce RTX 5090" torch=2.15.0+cu132 cuda=13.2 allow_tf32.matmul=False allow_tf32.cudnn=False fp16_accumulate=False cublas_env=none
+dtype=fp64 size=8192 iters=32 seconds=20.248 tflops=1.738 start=1798084751.544252 end=1798084771.792065

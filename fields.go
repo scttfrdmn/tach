@@ -101,29 +101,3 @@ func fieldIDs(fs []field) string {
 	}
 	return strings.Join(ids, ",")
 }
-
-// fp64Scale is the factor that turns fp64_active into the share of this GPU's
-// own FP64 units in use. On reduced-FP64 GPUs DCGM reports fp64_active as a
-// share of a full-rate FP64 pipe: an RTX 5090 with its FP64 units saturated
-// (2.01 TFLOP/s) reads 0.0156 = 1/64 (#89, #90). FP64-class parts read their
-// own pipe. Only the RTX 5090 is measured; the rest follow by architecture.
-// ok is false for a GPU not in the table, which then reads unscaled.
-func fp64Scale(name string) (scale float64, ok bool) {
-	n := strings.ToUpper(name)
-	// FP64-class (1:2) first: "A100" also contains "A10".
-	for _, k := range []string{"A100", "A30", "A800", "H100", "H200", "H800", "B100", "B200", "GB200", "GH200", "V100", "P100", "TITAN V"} {
-		if strings.Contains(n, k) {
-			return 1, true
-		}
-	}
-	// Ampere GA10x, Ada and Blackwell GB20x client and pro parts: 1:64.
-	for _, k := range []string{"GEFORCE RTX 50", "GEFORCE RTX 40", "GEFORCE RTX 30", "RTX PRO", "RTX 6000 ADA", "RTX 5000 ADA", "RTX 4000 ADA", "RTX A", "L40", "L4", "A10", "A40"} {
-		if strings.Contains(n, k) {
-			return 64, true
-		}
-	}
-	if strings.Contains(n, "T4") { // Turing: 1:32
-		return 32, true
-	}
-	return 1, false
-}

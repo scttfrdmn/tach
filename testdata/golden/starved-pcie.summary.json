@@ -321,6 +321,7 @@
   "pcie_link": "gen5 x16",
   "pcie_linerate_source": "dcgm-link",
   "fp64_scale": 1,
+  "fp64_ratio": 2,
   "findings": [
     {
       "code": "starved",

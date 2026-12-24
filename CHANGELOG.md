@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-entity `name` (from `dcgmi discovery -l`), `fp64_scale`, and a `fp64_light` finding for
   FP64 code on a 1:64 GPU that uses FP64 without being limited by it (#90).
+- **GPU arithmetic reference** (#93): `tach gpus` prints, and README.md carries, NVIDIA's dense
+  peak FP64, FP64 tensor, FP32, TF32, BF16/FP16, FP8, FP4 and INT8 rates, memory and FP32:FP64
+  ratio for V100 through Rubin, with the AWS families that offer each GPU. The same table
+  classifies GPUs by name for the FP64 scale, replacing the substring list.
+- `fp64_ratio` in the summary: the GPU's FP32:FP64 throughput from that table. On a GPU whose FP64
+  counter scale is not measured yet (B300, GB300, Rubin, H800), `fp64_ratio` is recorded without
+  `fp64_scale` and the FP64 verdicts are withheld, with a note, instead of reading FP64 unscaled.
 
 ### Fixed
 
@@ -23,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   precision on an H100 (fp64_active 0.029, every pipe measured) read "FP64 need unknown on this
   GPU" and lost its `low_occupancy` finding. It now applies only when fp64_active is absent or
   reads ~0, as on Ada or for DGEMM on an RTX PRO 6000 (#86).
+
+- MIG instances take their parent GPU's FP64 scale; on a 1:64 GPU such as the RTX PRO 6000 they
+  read `fp64_active` unscaled before (#93).
+
+- No "FP64 ratio unknown" note when DCGM does not profile the GPU, since there is no
+  `fp64_active` to scale (TITAN RTX, #94).
 
 ## [0.1.3] - 2026-12-22
 

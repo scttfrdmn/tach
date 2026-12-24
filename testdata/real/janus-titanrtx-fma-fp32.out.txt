@@ -1,0 +1,1 @@
+dtype=fp32 gpu="NVIDIA TITAN RTX" seconds=30.01 tflops=16.928

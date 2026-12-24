@@ -82,7 +82,14 @@ func replaySummaryOn(t *testing.T, name, profile, gpuName string) *Summary {
 	fields, data := replayCSV(t, filepath.Join("testdata", "real", name))
 	s := &Summary{Profile: profile, DCP: true, Entities: entitySummaries(fields, data)}
 	if gpuName != "" {
-		recordGPUNames(s, map[string]string{"0": gpuName})
+		// A MIG capture's instances all sit on GPU 0.
+		parents := map[string]string{}
+		for _, e := range s.Entities {
+			if e.Type == "GPU-I" {
+				parents[e.ID] = "0"
+			}
+		}
+		recordGPUNames(s, map[string]string{"0": gpuName}, parents)
 	}
 	s.analyze()
 	return s
@@ -153,6 +160,19 @@ func TestFindingsOnRealRuns(t *testing.T) {
 		{"g7e.2xlarge-v013-openmm.csv", []string{"fp64_light"}, []string{"fp64_unused", "fp64_required"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
 		// The RTX PRO 6000 FP64 DGEMM reads 0 on every pipe even scaled.
 		{"g7e.2xlarge-v2-matmul-fp64.csv", nil, []string{"fp64_unused", "fp64_required", "fp64_light"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
+		// RTX 5090 tensor formats (#93). GeForce runs FP32-accumulate BF16/FP16
+		// and TF32 at half rate, so saturated GEMMs read tensor_active ~0.45:
+		// still above thPipeBusy, so no low_occupancy at occupancy ~0.06-0.11.
+		{"ceres-rtx5090-matmul-tf32.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}, "NVIDIA GeForce RTX 5090"},
+		{"ceres-rtx5090-matmul-fp16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}, "NVIDIA GeForce RTX 5090"},
+		{"ceres-rtx5090-matmul-fp16acc16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}, "NVIDIA GeForce RTX 5090"},
+		{"ceres-rtx5090-matmul-fp8.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}, "NVIDIA GeForce RTX 5090"},
+		{"ceres-rtx5090-matmul-int8.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}, "NVIDIA GeForce RTX 5090"},
+		// The same saturated-FP64 capture named as a B300: in the table, but
+		// its counter scale is unmeasured, so no FP64 verdict either way (#93).
+		{"ceres-rtx5090-fma-fp64.csv", nil, []string{"fp64_required", "fp64_light", "fp64_unused"}, "NVIDIA B300 SXM6 AC"},
+		// TITAN RTX (janus): DCGM does not profile it; device-level only.
+		{"janus-titanrtx-fma-fp64.csv", nil, []string{"fp64_required", "fp64_light", "fp64_unused", "fp64_unmeasured", "starved"}, "NVIDIA TITAN RTX"},
 	}
 	for _, c := range cases {
 		profile := "triage"
@@ -199,5 +219,18 @@ func TestStarvedWhollyIdleWording(t *testing.T) {
 	s := replaySummary(t, "ceres-rtx5090-idle.csv", "triage")
 	if !hasCode(s, "starved") || strings.Contains(s.Findings[0].Text, "describe the rest") {
 		t.Fatalf("%q", s.Findings[0].Text)
+	}
+}
+
+// TestReplayFP64Notes: a GPU whose FP64 counter scale is unmeasured says so;
+// a GPU DCGM does not profile gets no FP64-ratio note (#94).
+func TestReplayFP64Notes(t *testing.T) {
+	b := replaySummaryOn(t, "ceres-rtx5090-fma-fp64.csv", "hpc", "NVIDIA B300 SXM6 AC")
+	if b.FP64Ratio != 64 || b.FP64Scale != 0 || len(b.Notes) != 1 || !strings.Contains(b.Notes[0], "FP64 verdicts withheld") {
+		t.Errorf("B300: ratio %v scale %v notes %q", b.FP64Ratio, b.FP64Scale, b.Notes)
+	}
+	j := replaySummaryOn(t, "janus-titanrtx-fma-fp64.csv", "hpc", "NVIDIA Graphics Device")
+	if len(j.Notes) != 0 {
+		t.Errorf("no fp64_active sampled, yet notes %q", j.Notes)
 	}
 }
