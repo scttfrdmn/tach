@@ -51,6 +51,7 @@ The summary's main keys:
 | `energy_joules`, `energy_method`, `energy_note` | energy and how it was measured; with `energy_method: none` energy is unavailable and `energy_joules` is 0 |
 | `pcie_linerate_gbs`, `pcie_link`, `pcie_linerate_source` | with `--pcie` |
 | `unsupported_fields`, `notes` | fields the GPU lacks; anything tach had to say about the run |
+| `entities[].name`, `fp64_scale` | the GPU's name from DCGM; the factor applied to `fp64_active` (absent if unknown) |
 | `samples_expected`, `sample_coverage`, `sampling_gaps[]` (`start_s`, `end_s`, `reason`) | how much of the run was sampled; each stretch without samples and dmon's error for it |
 | `work`, `unit`, `price_per_hour`, `per_unit` (`seconds`, `joules`, `dollars`) | from `--work`/`--unit`/`--price-per-hour` or `tach annotate` |
 | `findings[]` | `code` (stable identifier, as in the table below) and `text` (for people; may change) |
@@ -72,6 +73,8 @@ Findings are heuristics over GPU-level means. The CSV is the ground truth.
 
 `starved` judges the whole run, and says which kind it is: long idle phases (waiting on data or the host), or work in nearly every sample at low SM activity (kernels too small for the GPU, or launch/CPU-bound). The other findings judge the **busy samples** (sm_active ≥ 0.05), so a job that spends most of its time loading data or a model is still read for what it does on the GPU. Each entity records `busy_fraction` and `busy_fields` (stats over the busy samples) next to the whole-run `fields`.
 
+**FP64 on reduced-FP64 GPUs.** On 1:64 parts (RTX PRO, GeForce, and the L-series where the field exists) DCGM reports `fp64_active` as a share of a *full-rate* FP64 pipe: an RTX 5090 with its FP64 units saturated (2.0 TFLOP/s) reads 0.0156 = 1/64. tach reads the GPU's name from `dcgmi discovery -l`, records it per entity, and multiplies by `fp64_scale` (64 there, 1 on FP64-class parts) before judging FP64. On those parts `fp64_required` means at least half the GPU's own FP64 units were busy. A GPU missing from tach's table reads unscaled, with a note.
+
 FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_active` minus `tensor_hmma_active` and `tensor_imma_active`. On an H100 an FP64 DGEMM runs on the tensor cores and shows only there (`fp64_active` reads 0), while BF16, FP16 and TF32 count as hmma. GPUs that lack a field drop it; on such a GPU (the L40S has no `fp64_active`), FP64 need is reported only when it can be measured.
 
 | Code | Condition | Reading |
@@ -82,6 +85,7 @@ FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_a
 | `memory_bound` | dram_active ≥ 0.50, all pipes < 0.30 | Choose on memory bandwidth, not FLOPs |
 | `fp64_required` | FP64 activity ≥ 0.05 | Needs 1:2 FP64 (A100, H100/H200, B200) |
 | `fp64_unused` | FP64 activity < 0.01, and FP64 is measurable on this GPU | No FP64-class GPU needed |
+| `fp64_light` | 1:64-FP64 GPU, its FP64 units 1–50% busy | Uses FP64 but isn't limited by it here; compare time per unit before buying FP64 capacity |
 | `fp64_unmeasured` | SMs ≥ 0.50 busy, every measured pipe < 0.10, and fp64_active absent or ~0 | This GPU's counters do not show the work (FP64 on an RTX PRO 6000 or L40S); check the code's precision |
 | `tensor_idle` | tensor_active < 0.05 while busy, not FP64-bound or unmeasured, not `hpc` profile | Likely FP32; try BF16 or TF32 |
 | `memory_headroom` | peak fb_used < 25% of installed | A smaller GPU or MIG slice fits |

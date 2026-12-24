@@ -145,6 +145,7 @@ func cmdRun(argv []string) int {
 		fields = dropProf(fields)
 		sum.DCP = false
 	}
+	names := gpuNames(*dcgmiBin)
 	fields, sum.UnsupportedFields, err = supportedFields(*dcgmiBin, fields, *entities)
 	if err != nil {
 		fatalf("%v", err)
@@ -263,6 +264,7 @@ func cmdRun(argv []string) int {
 	sum.Entities = entitySummaries(fields, data)
 	mu.Unlock()
 	recordCoverage(sum, smp.sampleGaps(), t0, *interval)
+	recordGPUNames(sum, names)
 	if len(sum.Entities) == 0 {
 		why := strings.TrimSpace(smp.lastStderr())
 		if why == "" {
@@ -315,6 +317,39 @@ func dcgmiUnusableHint(err error) string {
 		return "DCGM is running but found no GPUs on this host (or none matching --entities). Check `nvidia-smi -L` and `dcgmi discovery -l`."
 	}
 	return "Is nv-hostengine running? Start it with `sudo systemctl --now enable nvidia-dcgm` or `sudo nv-hostengine`."
+}
+
+// recordGPUNames names the whole-GPU entities and sets the FP64 scale from
+// them (#90). Mixed classes, or a GPU not in the table, leave fp64_active
+// unscaled, with a note.
+func recordGPUNames(sum *Summary, names map[string]string) {
+	scales := map[float64]bool{}
+	var unknown []string
+	for i := range sum.Entities {
+		e := &sum.Entities[i]
+		if e.Type != "GPU" {
+			continue
+		}
+		e.Name = names[e.ID]
+		if e.Name == "" {
+			continue
+		}
+		if sc, ok := fp64Scale(e.Name); ok {
+			scales[sc] = true
+		} else {
+			unknown = append(unknown, e.Name)
+		}
+	}
+	switch {
+	case len(unknown) > 0:
+		sum.Notes = append(sum.Notes, "FP64 ratio unknown for "+strings.Join(unknown, ", ")+": fp64_active read unscaled")
+	case len(scales) == 1:
+		for sc := range scales {
+			sum.FP64Scale = sc
+		}
+	case len(scales) > 1:
+		sum.Notes = append(sum.Notes, "GPUs of different FP64 classes: fp64_active read unscaled")
+	}
 }
 
 // recordCoverage records how much of the run was sampled and every stretch

@@ -792,3 +792,29 @@ func TestRunVGPUNoPowerNoEnergy(t *testing.T) {
 		t.Fatalf("findings %+v", s.Findings)
 	}
 }
+
+// TestRunRecordsGPUNameAndFP64Scale: the GPU name from `dcgmi discovery -l`
+// sets the FP64 scale, and a 1:64 part's fp64_active is judged scaled (#90).
+func TestRunRecordsGPUNameAndFP64Scale(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, []string{"MOCK_GPU_NAME=NVIDIA GeForce RTX 5090"}, "--", "sleep", "2").sum
+	if s.FP64Scale != 64 || entity(t, s, "GPU", "0").Name != "NVIDIA GeForce RTX 5090" {
+		t.Fatalf("scale %v name %q", s.FP64Scale, s.Entities[0].Name)
+	}
+	if !hasCode(s, "fp64_required") || !strings.Contains(s.Findings[0].Text+findingText(s, "fp64_required"), "1:64") {
+		t.Fatalf("findings %+v", s.Findings)
+	}
+	u := runTach(t, []string{"MOCK_GPU_NAME=NVIDIA B300"}, "--", "sleep", "2").sum
+	if u.FP64Scale != 0 || len(u.Notes) == 0 || !strings.Contains(strings.Join(u.Notes, " "), "FP64 ratio unknown") {
+		t.Fatalf("unknown GPU: scale %v notes %q", u.FP64Scale, u.Notes)
+	}
+}
+
+func findingText(s *Summary, code string) string {
+	for _, f := range s.Findings {
+		if f.Code == code {
+			return f.Text
+		}
+	}
+	return ""
+}

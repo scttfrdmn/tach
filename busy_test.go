@@ -72,8 +72,18 @@ func replayCSV(t *testing.T, path string) ([]field, map[string]*series) {
 
 func replaySummary(t *testing.T, name, profile string) *Summary {
 	t.Helper()
+	return replaySummaryOn(t, name, profile, "")
+}
+
+// replaySummaryOn replays a capture as if DCGM had named the GPU gpuName,
+// which sets the FP64 scale as a live run would (#90).
+func replaySummaryOn(t *testing.T, name, profile, gpuName string) *Summary {
+	t.Helper()
 	fields, data := replayCSV(t, filepath.Join("testdata", "real", name))
 	s := &Summary{Profile: profile, DCP: true, Entities: entitySummaries(fields, data)}
+	if gpuName != "" {
+		recordGPUNames(s, map[string]string{"0": gpuName})
+	}
 	s.analyze()
 	return s
 }
@@ -111,30 +121,40 @@ func TestFindingsOnRealRuns(t *testing.T) {
 	cases := []struct {
 		csv           string
 		want, notWant []string
+		gpu           string // as DCGM names it; sets the FP64 scale
 	}{
-		{"g7e.2xlarge-v2-matmul-bf16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle", "starved"}},
-		{"g7e.2xlarge-v2-matmul-fp32.csv", []string{"tensor_idle"}, []string{"low_occupancy", "fp64_unmeasured"}},
-		{"ceres-rtx5090-matmul-bf16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}},
-		{"ceres-rtx5090-matmul-fp64.csv", []string{"fp64_unmeasured"}, []string{"fp64_unused", "tensor_idle", "low_occupancy"}},
-		{"ceres-rtx5090-idle.csv", []string{"starved"}, []string{"fp64_unmeasured", "low_occupancy"}},
+		{"g7e.2xlarge-v2-matmul-bf16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle", "starved"}, ""},
+		{"g7e.2xlarge-v2-matmul-fp32.csv", []string{"tensor_idle"}, []string{"low_occupancy", "fp64_unmeasured"}, ""},
+		{"ceres-rtx5090-matmul-bf16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}, ""},
+		{"ceres-rtx5090-matmul-fp64.csv", []string{"fp64_unmeasured"}, []string{"fp64_unused", "tensor_idle", "low_occupancy"}, ""},
+		{"ceres-rtx5090-idle.csv", []string{"starved"}, []string{"fp64_unmeasured", "low_occupancy"}, ""},
 		// H100 (p5.4xlarge), DCGM 4.8.0, tach v0.1.3: FP64 DGEMM runs on the
 		// tensor cores (tensor 0.95, hmma 0, fp64_active 0), so FP64 work must
 		// come from the unclaimed tensor share (#50).
-		{"p5.4xlarge-v013-matmul-fp64.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured", "tensor_idle", "low_occupancy"}},
-		{"p5.4xlarge-v013-matmul-bf16.csv", []string{"fp64_unused"}, []string{"fp64_required", "low_occupancy", "tensor_idle"}},
-		{"p5.4xlarge-v013-matmul-fp32.csv", []string{"tensor_idle", "fp64_unused"}, []string{"fp64_required", "low_occupancy"}},
+		{"p5.4xlarge-v013-matmul-fp64.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured", "tensor_idle", "low_occupancy"}, ""},
+		{"p5.4xlarge-v013-matmul-bf16.csv", []string{"fp64_unused"}, []string{"fp64_required", "low_occupancy", "tensor_idle"}, ""},
+		{"p5.4xlarge-v013-matmul-fp32.csv", []string{"tensor_idle", "fp64_unused"}, []string{"fp64_required", "low_occupancy"}, ""},
 		// Downstream H100 runs (tach v0.1.3, DCGM 4.8.0, --profile hpc, #86).
 		// Amber DPFP drives the scalar FP64 pipe. LAMMPS KOKKOS DP barely
 		// does (fp64 0.029, every pipe measured): low intensity, not unmeasurable.
-		{"p5.4xlarge-v013-amber-dpfp-stmv.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured"}},
-		{"p5.4xlarge-v013-lammps-dp-rhodo.csv", []string{"low_occupancy"}, []string{"fp64_unmeasured", "fp64_unused", "fp64_required"}},
+		{"p5.4xlarge-v013-amber-dpfp-stmv.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured"}, ""},
+		{"p5.4xlarge-v013-lammps-dp-rhodo.csv", []string{"low_occupancy"}, []string{"fp64_unmeasured", "fp64_unused", "fp64_required"}, "NVIDIA H100 80GB HBM3"},
+		// 1:64-FP64 GPUs: fp64_active is a share of a full-rate pipe (#90).
+		// RTX 5090 with its FP64 units saturated (2.01 TFLOP/s) reads 1/64.
+		{"ceres-rtx5090-fma-fp64.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured", "fp64_light"}, "NVIDIA GeForce RTX 5090"},
+		{"ceres-rtx5090-fma-fp32.csv", []string{"fp64_unused"}, []string{"fp64_required", "fp64_light"}, "NVIDIA GeForce RTX 5090"},
+		// LAMMPS KOKKOS DP on an RTX PRO 6000: fp64 0.00595 = ~38% of its FP64
+		// units. v0.1.3 called it fp64_unused; it uses FP64, lightly.
+		{"g7e.2xlarge-v012-lammps-dp-rhodo.csv", []string{"fp64_light"}, []string{"fp64_unused", "fp64_required", "fp64_unmeasured"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
+		// The RTX PRO 6000 FP64 DGEMM reads 0 on every pipe even scaled.
+		{"g7e.2xlarge-v2-matmul-fp64.csv", nil, []string{"fp64_unused", "fp64_required", "fp64_light"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
 	}
 	for _, c := range cases {
 		profile := "triage"
-		if strings.Contains(c.csv, "-amber-") || strings.Contains(c.csv, "-lammps-") {
+		if strings.Contains(c.csv, "-amber-") || strings.Contains(c.csv, "-lammps-") || strings.Contains(c.csv, "-fma-") {
 			profile = "hpc"
 		}
-		s := replaySummary(t, c.csv, profile)
+		s := replaySummaryOn(t, c.csv, profile, c.gpu)
 		got := "," + codes(s) + ","
 		for _, w := range c.want {
 			if !strings.Contains(got, ","+w+",") {

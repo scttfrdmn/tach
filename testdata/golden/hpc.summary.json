@@ -16,6 +16,7 @@
     {
       "type": "GPU",
       "id": "0",
+      "name": "NVIDIA H100 80GB HBM3",
       "samples": 0,
       "fields": {
         "dram_active": {
@@ -279,6 +280,7 @@
   "energy_joules": 500,
   "energy_method": "counter",
   "energy_note": "whole-GPU energy counter delta; includes any other work on these GPUs",
+  "fp64_scale": 1,
   "findings": [
     {
       "code": "fp64_required",

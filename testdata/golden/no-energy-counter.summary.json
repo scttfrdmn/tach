@@ -16,6 +16,7 @@
     {
       "type": "GPU",
       "id": "0",
+      "name": "NVIDIA H100 80GB HBM3",
       "samples": 0,
       "fields": {
         "dram_active": {
@@ -279,6 +280,7 @@
   "energy_joules": 0,
   "energy_method": "power-integral",
   "energy_note": "energy counter unavailable; integrated sampled power",
+  "fp64_scale": 1,
   "findings": [
     {
       "code": "fp64_required",

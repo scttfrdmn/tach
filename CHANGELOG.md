@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Per-entity `name` (from `dcgmi discovery -l`), `fp64_scale`, and a `fp64_light` finding for
+  FP64 code on a 1:64 GPU that uses FP64 without being limited by it (#90).
+
 ### Fixed
+
+- **FP64 findings on 1:64-FP64 GPUs** (#90). There DCGM reports `fp64_active` as a share of a
+  full-rate pipe, measured on an RTX 5090: saturated FP64 reads 1/64. So `fp64_required` could
+  never fire, and `fp64_unused` fired on code keeping up to ~64% of the FP64 units busy (LAMMPS
+  double precision on an RTX PRO 6000). tach now scales `fp64_active` by the GPU's FP64 ratio.
 
 - `fp64_unmeasured` no longer fires where the GPU does count FP64 work. LAMMPS KOKKOS double
   precision on an H100 (fp64_active 0.029, every pipe measured) read "FP64 need unknown on this
