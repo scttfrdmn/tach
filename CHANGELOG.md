@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `fp64_unmeasured` no longer fires where the GPU does count FP64 work. LAMMPS KOKKOS double
+  precision on an H100 (fp64_active 0.029, every pipe measured) read "FP64 need unknown on this
+  GPU" and lost its `low_occupancy` finding. It now applies only when fp64_active is absent or
+  reads ~0, as on Ada or for DGEMM on an RTX PRO 6000 (#86).
+
 ## [0.1.3] - 2026-12-22
 
 Measured since v0.1.2: DCGM 4.8.0 on L4, 4xL4, L40S and RTX PRO 6000; the device-only

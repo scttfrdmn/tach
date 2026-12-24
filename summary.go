@@ -270,7 +270,12 @@ func (s *Summary) analyze() {
 	// fp32_active must be measured: without it ordinary FP32 work (e.g. under
 	// the inference profile) would look unattributed.
 	_, okF32 := s.workMean("fp32_active")
-	unattributed := s.DCP && okSM && sm >= thBusy && okF32 && pipe < thUnattributed
+	// And FP64 must be invisible here: fp64_active absent (Ada) or reading ~0
+	// (RTX PRO 6000 DGEMM). Where it is measured and non-zero, as for LAMMPS
+	// KOKKOS DP on an H100 (fp64 0.029, #86), the work is low-intensity, and
+	// low_occupancy/starved decide, not "unmeasured".
+	fp64Invisible := !okF64 || fp64Pipe < thFP64Unused
+	unattributed := s.DCP && okSM && sm >= thBusy && okF32 && pipe < thUnattributed && fp64Invisible
 
 	if len(s.Entities) == 0 {
 		add("no_samples", "No samples were recorded: dcgmi dmon returned no data during the run, so there is nothing to analyse. See notes for dcgmi's message.")

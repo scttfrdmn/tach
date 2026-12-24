@@ -123,9 +123,18 @@ func TestFindingsOnRealRuns(t *testing.T) {
 		{"p5.4xlarge-v013-matmul-fp64.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured", "tensor_idle", "low_occupancy"}},
 		{"p5.4xlarge-v013-matmul-bf16.csv", []string{"fp64_unused"}, []string{"fp64_required", "low_occupancy", "tensor_idle"}},
 		{"p5.4xlarge-v013-matmul-fp32.csv", []string{"tensor_idle", "fp64_unused"}, []string{"fp64_required", "low_occupancy"}},
+		// Downstream H100 runs (tach v0.1.3, DCGM 4.8.0, --profile hpc, #86).
+		// Amber DPFP drives the scalar FP64 pipe. LAMMPS KOKKOS DP barely
+		// does (fp64 0.029, every pipe measured): low intensity, not unmeasurable.
+		{"p5.4xlarge-v013-amber-dpfp-stmv.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured"}},
+		{"p5.4xlarge-v013-lammps-dp-rhodo.csv", []string{"low_occupancy"}, []string{"fp64_unmeasured", "fp64_unused", "fp64_required"}},
 	}
 	for _, c := range cases {
-		s := replaySummary(t, c.csv, "triage")
+		profile := "triage"
+		if strings.Contains(c.csv, "-amber-") || strings.Contains(c.csv, "-lammps-") {
+			profile = "hpc"
+		}
+		s := replaySummary(t, c.csv, profile)
 		got := "," + codes(s) + ","
 		for _, w := range c.want {
 			if !strings.Contains(got, ","+w+",") {
