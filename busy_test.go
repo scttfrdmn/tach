@@ -144,14 +144,19 @@ func TestFindingsOnRealRuns(t *testing.T) {
 		{"ceres-rtx5090-fma-fp64.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured", "fp64_light"}, "NVIDIA GeForce RTX 5090"},
 		{"ceres-rtx5090-fma-fp32.csv", []string{"fp64_unused"}, []string{"fp64_required", "fp64_light"}, "NVIDIA GeForce RTX 5090"},
 		// LAMMPS KOKKOS DP on an RTX PRO 6000: fp64 0.00595 = ~38% of its FP64
-		// units. v0.1.3 called it fp64_unused; it uses FP64, lightly.
+		// units. Recorded (v0.1.2) as fp64_unmeasured; it uses FP64, lightly.
 		{"g7e.2xlarge-v012-lammps-dp-rhodo.csv", []string{"fp64_light"}, []string{"fp64_unused", "fp64_required", "fp64_unmeasured"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
+		// Amber SPFP (fp64 ~0.0004, ~3% of the FP64 units) and OpenMM (~0.001,
+		// ~6.5%) on the RTX PRO 6000: recorded as fp64_unused, but they do use
+		// FP64 a little.
+		{"g7e.2xlarge-v012-amber-spfp.csv", []string{"fp64_light"}, []string{"fp64_unused", "fp64_required"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
+		{"g7e.2xlarge-v013-openmm.csv", []string{"fp64_light"}, []string{"fp64_unused", "fp64_required"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
 		// The RTX PRO 6000 FP64 DGEMM reads 0 on every pipe even scaled.
 		{"g7e.2xlarge-v2-matmul-fp64.csv", nil, []string{"fp64_unused", "fp64_required", "fp64_light"}, "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
 	}
 	for _, c := range cases {
 		profile := "triage"
-		if strings.Contains(c.csv, "-amber-") || strings.Contains(c.csv, "-lammps-") || strings.Contains(c.csv, "-fma-") {
+		if strings.Contains(c.csv, "-amber-") || strings.Contains(c.csv, "-lammps-") || strings.Contains(c.csv, "-fma-") || strings.Contains(c.csv, "-openmm") {
 			profile = "hpc"
 		}
 		s := replaySummaryOn(t, c.csv, profile, c.gpu)
