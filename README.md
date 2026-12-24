@@ -82,7 +82,7 @@ FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_a
 | `memory_bound` | dram_active ≥ 0.50, all pipes < 0.30 | Choose on memory bandwidth, not FLOPs |
 | `fp64_required` | FP64 activity ≥ 0.05 | Needs 1:2 FP64 (A100, H100/H200, B200) |
 | `fp64_unused` | FP64 activity < 0.01, and FP64 is measurable on this GPU | No FP64-class GPU needed |
-| `fp64_unmeasured` | SMs ≥ 0.50 busy but every measured pipe < 0.10 | This GPU's counters do not show the work (FP64 on an RTX PRO 6000 or L40S); check the code's precision |
+| `fp64_unmeasured` | SMs ≥ 0.50 busy, every measured pipe < 0.10, and fp64_active absent or ~0 | This GPU's counters do not show the work (FP64 on an RTX PRO 6000 or L40S); check the code's precision |
 | `tensor_idle` | tensor_active < 0.05 while busy, not FP64-bound or unmeasured, not `hpc` profile | Likely FP32; try BF16 or TF32 |
 | `memory_headroom` | peak fb_used < 25% of installed | A smaller GPU or MIG slice fits |
 | `no_dcp` | profiling fields unavailable | Device-level read only |
