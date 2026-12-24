@@ -1,0 +1,2 @@
+dtype=fp64 size=8192 device=cuda gpu="NVIDIA H100 80GB HBM3" torch=2.14.1+cu130 cuda=13.0 allow_tf32.matmul=False allow_tf32.cudnn=True
+dtype=fp64 size=8192 iters=2723 seconds=60.011 tflops=49.890 start=1798069786.442048 end=1798069846.453252
