@@ -1,0 +1,2 @@
+dtype=fp16 size=8192 device=cuda gpu="NVIDIA GeForce RTX 5090" torch=2.15.0+cu132 cuda=13.2 allow_tf32.matmul=False allow_tf32.cudnn=False fp16_accumulate=False cublas_env=none
+dtype=fp16 size=8192 iters=5910 seconds=30.001 tflops=216.597 start=1798083823.401140 end=1798083853.402113

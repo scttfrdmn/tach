@@ -1,0 +1,1 @@
+dtype=fp64 gpu="NVIDIA GeForce RTX 5090" seconds=20.34 tflops=2.010

@@ -73,7 +73,7 @@ Findings are heuristics over GPU-level means. The CSV is the ground truth.
 
 `starved` judges the whole run, and says which kind it is: long idle phases (waiting on data or the host), or work in nearly every sample at low SM activity (kernels too small for the GPU, or launch/CPU-bound). The other findings judge the **busy samples** (sm_active ≥ 0.05), so a job that spends most of its time loading data or a model is still read for what it does on the GPU. Each entity records `busy_fraction` and `busy_fields` (stats over the busy samples) next to the whole-run `fields`.
 
-**FP64 on reduced-FP64 GPUs.** On 1:64 parts (RTX PRO, GeForce, and the L-series where the field exists) DCGM reports `fp64_active` as a share of a *full-rate* FP64 pipe: an RTX 5090 with its FP64 units saturated (2.0 TFLOP/s) reads 0.0156 = 1/64. tach reads the GPU's name from `dcgmi discovery -l`, records it per entity, and multiplies by `fp64_scale` (64 there, 1 on FP64-class parts) before judging FP64. On those parts `fp64_required` means at least half the GPU's own FP64 units were busy. A GPU missing from tach's table reads unscaled, with a note.
+**FP64 on reduced-FP64 GPUs.** On 1:64 parts (RTX PRO, GeForce, and the L-series where the field exists) DCGM reports `fp64_active` as a share of a *full-rate* FP64 pipe: an RTX 5090 with its FP64 units saturated (2.0 TFLOP/s) reads 0.0156 = 1/64. tach reads the GPU's name from `dcgmi discovery -l`, records it per entity, looks it up in its [GPU arithmetic reference](#gpu-arithmetic-reference), and multiplies by `fp64_scale` (64 there, 1 on FP64-class parts) before judging FP64; MIG instances take their parent GPU's scale. On those parts `fp64_required` means at least half the GPU's own FP64 units were busy. Where the scale is not yet measured (B300, GB300, Rubin), `fp64_ratio` is recorded without `fp64_scale` and the FP64 verdicts are withheld, with a note. A GPU missing from the table reads unscaled, with a note.
 
 FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_active` minus `tensor_hmma_active` and `tensor_imma_active`. On an H100 an FP64 DGEMM runs on the tensor cores and shows only there (`fp64_active` reads 0), while BF16, FP16 and TF32 count as hmma. GPUs that lack a field drop it; on such a GPU (the L40S has no `fp64_active`), FP64 need is reported only when it can be measured.
 
@@ -86,12 +86,68 @@ FP64 activity is `fp64_active` plus FP64 on tensor cores, estimated as `tensor_a
 | `fp64_required` | FP64 activity ≥ 0.05 | Needs 1:2 FP64 (A100, H100/H200, B200) |
 | `fp64_unused` | FP64 activity < 0.01, and FP64 is measurable on this GPU | No FP64-class GPU needed |
 | `fp64_light` | 1:64-FP64 GPU, its FP64 units 1–50% busy | Uses FP64 but isn't limited by it here; compare time per unit before buying FP64 capacity |
-| `fp64_unmeasured` | SMs ≥ 0.50 busy, every measured pipe < 0.10, and fp64_active absent or ~0 | This GPU's counters do not show the work (FP64 on an RTX PRO 6000 or L40S); check the code's precision |
+| `fp64_unmeasured` | SMs ≥ 0.50 busy, every measured pipe < 0.10, and fp64_active absent or ~0 | This GPU's counters do not show the work (FP64 on an L40S; DGEMM on RTX PRO/GeForce Blackwell, which runs as FP64 tensor ops no ratio counter sees); check the code's precision |
 | `tensor_idle` | tensor_active < 0.05 while busy, not FP64-bound or unmeasured, not `hpc` profile | Likely FP32; try BF16 or TF32 |
 | `memory_headroom` | peak fb_used < 25% of installed | A smaller GPU or MIG slice fits |
 | `no_dcp` | profiling fields unavailable | Device-level read only |
 | `no_samples` | dcgmi returned no data during the run | Nothing measured; dcgmi's message is in `notes` |
 | `partial_sampling` | samples cover < 90% of a run of 30 s or more | dcgmi dmon stopped mid-run (`sampling_gaps` gives when and why); the other findings describe the sampled part only |
+
+## GPU arithmetic reference
+
+`tach gpus` prints the table tach uses: NVIDIA's dense peak rates at boost clock (TFLOP/s; INT8 in TOP/s), the FP32:FP64 ratio, and how `fp64_active` is scaled on each GPU. AWS families are listed where EC2 offers the GPU (December 2026). Sources, the AWS catalogue and the measurements behind the scale column are on [#93](https://github.com/scttfrdmn/tach/issues/93). Rows without published rates only classify a family and are not shown.
+
+<!-- gpu-table:begin (generated: go test -run TestReadmeGPUTable -update) -->
+| GPU | AWS | CC | FP64 | FP64 TC | FP32 | TF32 | BF16/FP16 | FP8 | FP4 | INT8 | FP32:FP64 | Memory | `fp64_active` scale |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| V100 SXM2 | p3dn | 7.0 | 7.8 | – | 15.7 | – | 125 | – | – | – | 1:2 | 32 GB, 0.9 TB/s | 1 (own pipe) |
+| V100 PCIe |  | 7.0 | 7 | – | 14 | – | 112 | – | – | – | 1:2 | 32 GB, 0.9 TB/s | 1 (own pipe) |
+| V100S PCIe |  | 7.0 | 8.2 | – | 16.4 | – | 130 | – | – | – | 1:2 | 32 GB, 1.134 TB/s | 1 (own pipe) |
+| A100 80GB | p4de | 8.0 | 9.7 | 19.5 | 19.5 | 156 | 312 | – | – | 624 | 1:2 | 80 GB, 2.039 TB/s | 1 (own pipe) |
+| A100 40GB | p4d | 8.0 | 9.7 | 19.5 | 19.5 | 156 | 312 | – | – | 624 | 1:2 | 40 GB, 1.555 TB/s | 1 (own pipe) |
+| A30 |  | 8.0 | 5.2 | 10.3 | 10.3 | 82 | 165 | – | – | 330 | 1:2 | 24 GB, 0.933 TB/s | 1 (own pipe) |
+| H100 PCIe |  | 9.0 | 26 | 51 | 51 | 378 | 756 | 1513 | – | 1513 | 1:2 | 80 GB, 2 TB/s | 1 (own pipe) |
+| H100 NVL |  | 9.0 | 30 | 60 | 60 | 417 | 835 | 1670 | – | 1670 | 1:2 | 94 GB, 3.9 TB/s | 1 (own pipe) |
+| H100 SXM | p5 | 9.0 | 34 | 67 | 67 | 494 | 990 | 1979 | – | 1979 | 1:2 | 80 GB, 3.35 TB/s | 1 (own pipe) |
+| H200 NVL |  | 9.0 | 30 | 60 | 60 | 417 | 835 | 1670 | – | 1670 | 1:2 | 141 GB, 4.8 TB/s | 1 (own pipe) |
+| H200 SXM | p5e, p5en | 9.0 | 34 | 67 | 67 | 494 | 990 | 1979 | – | 1979 | 1:2 | 141 GB, 4.8 TB/s | 1 (own pipe) |
+| GH200 |  | 9.0 | 34 | 67 | 67 | 494 | 990 | 1979 | – | 1979 | 1:2 | 96 GB, 4 TB/s | 1 (own pipe) |
+| B200 | p6-b200 | 10.0 | 37 | 37 | 75 | 1100 | 2250 | 4500 | 9000 | 4500 | 1:2 | 180 GB, 7.7 TB/s | 1 (own pipe) |
+| GB200 | p6e-gb200 | 10.0 | 40 | 40 | 80 | 1250 | 2500 | 5000 | 10000 | 5000 | 1:2 | 186 GB, 8 TB/s | 1 (own pipe) |
+| Rubin | p7-rubin, p7-verarubin | 10.7 | 33 | – | 130 | 2000 | 4000 | 17500 | 35000 | 250 | 1:4 | 288 GB, 22 TB/s | not measured yet |
+| B300 | p6-b300 | 10.3 | 1.2 | 1.2 | 75 | 1100 | 2250 | 4500 | 14000 | 153.5 | 1:64 | 270 GB, 7.7 TB/s | not measured yet |
+| GB300 | p6e-gb300 | 10.3 | 1.3 | 1.3 | 80 | 1250 | 2500 | 5000 | 15000 | 165 | 1:64 | 279 GB, 8 TB/s | not measured yet |
+| T4 | g4dn | 7.5 | 0.254 | – | 8.1 | – | 65 | – | – | 130 | 1:32 | 16 GB, 0.32 TB/s | 32 (by architecture) |
+| T4G | g5g | 7.5 | 0.254 | – | 8.1 | – | 16.3 | – | – | 32.5 | 1:32 | 16 GB, 0.32 TB/s | 32 (by architecture) |
+| TITAN RTX |  | 7.5 | 0.51 | – | 16.3 | – | 130.5 | – | – | 261 | 1:32 | 24 GB, 0.672 TB/s | 32 (by architecture) |
+| Quadro RTX 8000 |  | 7.5 | 0.51 | – | 16.3 | – | 130.5 | – | – | 261 | 1:32 | 48 GB, 0.672 TB/s | 32 (by architecture) |
+| Quadro RTX 6000 |  | 7.5 | 0.51 | – | 16.3 | – | 130.5 | – | – | 261 | 1:32 | 24 GB, 0.672 TB/s | 32 (by architecture) |
+| A10G | g5 | 8.6 | 0.547 | – | 35 | 35 | 70 | – | – | 140 | 1:64 | 24 GB, 0.6 TB/s | 64 (by architecture) |
+| A10 |  | 8.6 | 0.488 | – | 31.2 | 62.5 | 125 | – | – | 250 | 1:64 | 24 GB, 0.6 TB/s | 64 (by architecture) |
+| A40 |  | 8.6 | 0.584 | – | 37.4 | 74.8 | 149.7 | – | – | 299.3 | 1:64 | 48 GB, 0.696 TB/s | 64 (by architecture) |
+| A16 (per GPU) |  | 8.6 | 0.07 | – | 4.5 | 9 | 17.9 | – | – | 35.9 | 1:64 | 16 GB, 0.2 TB/s | 64 (by architecture) |
+| RTX A6000 |  | 8.6 | 0.605 | – | 38.7 | 77.4 | 154.8 | – | – | 309.7 | 1:64 | 48 GB, 0.768 TB/s | 64 (by architecture) |
+| L4 | g6, gr6, g6f, gr6f | 8.9 | 0.473 | – | 30.3 | 60 | 121 | 242 | – | 242 | 1:64 | 24 GB, 0.3 TB/s | 64 (by architecture) |
+| L40S | g6e | 8.9 | 1.43 | – | 91.6 | 183 | 362 | 733 | – | 733 | 1:64 | 48 GB, 0.864 TB/s | 64 (by architecture) |
+| L40 |  | 8.9 | 1.414 | – | 90.5 | 90.5 | 181 | 362 | – | 362 | 1:64 | 48 GB, 0.864 TB/s | 64 (by architecture) |
+| RTX 6000 Ada |  | 8.9 | 1.42 | – | 91.1 | 182.1 | 364 | 728.5 | – | 728.5 | 1:64 | 48 GB, 0.96 TB/s | 64 (by architecture) |
+| RTX PRO 6000 Blackwell Server | g7e | 12.0 | 1.875 | – | 120 | 234 | 500 | 1000 | 2000 | – | 1:64 | 96 GB, 1.597 TB/s | 64 (same chip) |
+| RTX PRO 6000 Blackwell Max-Q |  | 12.0 | 1.71 | – | 109.7 | 219.5 | 438.9 | 877.9 | 1755.7 | 877.9 | 1:64 | 96 GB, 1.792 TB/s | 64 (same chip) |
+| RTX PRO 6000 Blackwell Workstation |  | 12.0 | 1.97 | – | 126 | 251.9 | 503.8 | 1007.6 | 2015.2 | 1007.6 | 1:64 | 96 GB, 1.792 TB/s | 64 (same chip) |
+| RTX PRO 4500 Blackwell Server | g7 | 12.0 | 0.8 | – | 51 | 101.5 | 203 | 405.5 | 800 | – | 1:64 | 32 GB, 0.8 TB/s | 64 (by architecture) |
+| RTX PRO 5000 Blackwell |  | 12.0 | 1.02 | – | 65 | – | – | – | 1032 | – | 1:64 | 48 GB, 1.344 TB/s | 64 (by architecture) |
+| RTX PRO 4500 Blackwell |  | 12.0 | 0.79 | – | 51 | – | – | – | 808.5 | – | 1:64 | 32 GB, 0.896 TB/s | 64 (by architecture) |
+| RTX PRO 4000 Blackwell |  | 12.0 | 0.58 | – | 37 | – | – | – | 589 | – | 1:64 | 24 GB, 0.672 TB/s | 64 (by architecture) |
+| GeForce RTX 5090 |  | 12.0 | 1.64 | – | 104.8 | 104.8 | 209.5 | 419 | 1676 | 838 | 1:64 | 32 GB, 1.792 TB/s | 64 (measured) |
+| GeForce RTX 4090 |  | 8.9 | 1.29 | – | 82.6 | 82.6 | 165.2 | 330.3 | – | 660.6 | 1:64 | 24 GB, 1.008 TB/s | 64 (by architecture) |
+| GeForce RTX 3090 |  | 8.6 | 0.556 | – | 35.6 | 35.6 | 71.2 | – | – | 284.7 | 1:64 | 24 GB, 0.936 TB/s | 64 (by architecture) |
+<!-- gpu-table:end -->
+
+- **Sparsity.** NVIDIA's headline tensor figures assume 2:4 sparsity and are twice these, except FP4 on B300, GB300 and Rubin, which NVIDIA quotes dense separately.
+- **Where the figures come from.** Every rate is a dense peak from NVIDIA, except FP64 on the professional and client parts, which NVIDIA does not publish; there it is FP32 divided by the ratio. V100 and Turing have no BF16; their BF16/FP16 column is FP16. That derivation is confirmed by a saturating FP64 kernel on an RTX 5090: 2.01 TF, 100% of 170 SMs × 2 FP64 units × clock.
+- **GeForce tensor rates.** TF32, and FP16/BF16/FP8 with FP32 accumulate, run at half the FP16-accumulate rate NVIDIA headlines; the GeForce rows list the half rates. Measured on an RTX 5090: BF16 GEMM 221 TF at `tensor_active` 0.47; FP16-accumulate GEMM 318 TF at 0.90. Expect `tensor_active` near 0.5 at saturation there. PyTorch's FP8 GEMM reached 587 TF, above the FP32-accumulate figure. The professional parts (RTX PRO, L40S, RTX 6000 Ada) run FP32 accumulate at full rate: 399 TF BF16 measured on an RTX PRO 6000. NVIDIA's own sheets give the A10G and L40 half the tensor rate of the A10 and L40S, and the T4G a quarter of the T4's; neither is measured yet.
+- **FP64 matrix work.** Hopper's FP64 tensor cores run DGEMM at twice the vector rate, and show in `tensor_active`. Blackwell's FP64 tensor rate equals its vector rate. On 1:64 parts cuBLAS runs DGEMM as FP64 tensor ops at about the scalar rate (RTX 5090: 1.74 TF), and no DCGM ratio counter sees them: `fp64_unmeasured`.
+- **FP64 emulation.** cuBLAS can emulate DGEMM on the integer tensor cores (Ozaki scheme, opt-in from CUDA 13.0 Update 2, e.g. `CUBLAS_EMULATE_DOUBLE_PRECISION=1`). On an RTX 5090 that ran DGEMM at 14.8 TF, 8.5× native, and DCGM saw only INT8 tensor activity, which tach does not attribute to FP64 ([#96](https://github.com/scttfrdmn/tach/issues/96)). So the precision gate applies to scalar FP64 (molecular dynamics, most stencils); a DGEMM/ZGEMM-dominated FP64 code may run well on a 1:64 part with emulation. Compare time per result. B300 cuts INT8 as well, and Rubin delivers FP64 matrix rates only by emulation.
 
 ## Per-unit figures and reports
 

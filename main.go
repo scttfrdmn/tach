@@ -49,6 +49,11 @@ func main() {
 			os.Exit(cmdReport(os.Args[2:]))
 		case "annotate":
 			os.Exit(cmdAnnotate(os.Args[2:]))
+		case "gpus":
+			if err := writeGPUTable(os.Stdout); err != nil {
+				fatalf("%v", err)
+			}
+			return
 		case "version", "--version":
 			fmt.Printf("tach %s (commit %s, built %s)\n", version, commit, date)
 			return
@@ -64,6 +69,7 @@ usage:
   tach [flags] -- <command> [args...]    measure a command
   tach report [--format md|csv] <summary.json>...   compare runs
   tach annotate [--work N] [--unit U] [--price-per-hour P] <summary.json>
+  tach gpus                              peak arithmetic per GPU (markdown)
   tach version
 
 run flags:
@@ -264,7 +270,14 @@ func cmdRun(argv []string) int {
 	sum.Entities = entitySummaries(fields, data)
 	mu.Unlock()
 	recordCoverage(sum, smp.sampleGaps(), t0, *interval)
-	recordGPUNames(sum, names)
+	var parents map[string]string
+	for _, e := range sum.Entities {
+		if e.Type == "GPU-I" {
+			parents, _ = migParents(*dcgmiBin)
+			break
+		}
+	}
+	recordGPUNames(sum, names, parents)
 	if len(sum.Entities) == 0 {
 		why := strings.TrimSpace(smp.lastStderr())
 		if why == "" {
@@ -319,37 +332,71 @@ func dcgmiUnusableHint(err error) string {
 	return "Is nv-hostengine running? Start it with `sudo systemctl --now enable nvidia-dcgm` or `sudo nv-hostengine`."
 }
 
-// recordGPUNames names the whole-GPU entities and sets the FP64 scale from
-// them (#90). Mixed classes, or a GPU not in the table, leave fp64_active
-// unscaled, with a note.
-func recordGPUNames(sum *Summary, names map[string]string) {
-	scales := map[float64]bool{}
-	var unknown []string
+// recordGPUNames names the whole-GPU entities and sets the FP64 ratio and
+// scale from the GPU arithmetic table (#90, #93). A MIG instance is judged by
+// its parent GPU (parents: instance entity ID -> GPU index). Mixed classes,
+// or a GPU not in the table, leave fp64_active unscaled; a GPU whose counter
+// scale is not established gets its ratio and scale 0, which withholds the
+// FP64 verdicts. Notes say so only when fp64_active was sampled (#94).
+func recordGPUNames(sum *Summary, names, parents map[string]string) {
+	type class struct{ ratio, scale float64 }
+	classes := map[class]bool{}
+	var unknown, unmeasured []string
+	fp64Sampled := false
 	for i := range sum.Entities {
 		e := &sum.Entities[i]
-		if e.Type != "GPU" {
+		var name string
+		switch e.Type {
+		case "GPU":
+			e.Name = names[e.ID]
+			name = e.Name
+		case "GPU-I":
+			name = names[parents[e.ID]]
+		}
+		if name == "" {
 			continue
 		}
-		e.Name = names[e.ID]
-		if e.Name == "" {
-			continue
+		if _, ok := e.Fields["fp64_active"]; ok {
+			fp64Sampled = true
 		}
-		if sc, ok := fp64Scale(e.Name); ok {
-			scales[sc] = true
-		} else {
-			unknown = append(unknown, e.Name)
+		switch g, ok := lookupGPU(name); {
+		case !ok:
+			unknown = appendNew(unknown, name)
+		case g.scale == 0:
+			unmeasured = appendNew(unmeasured, name)
+			classes[class{g.ratio, 0}] = true
+		default:
+			classes[class{g.ratio, g.scale}] = true
+		}
+	}
+	note := func(s string) {
+		if fp64Sampled {
+			sum.Notes = append(sum.Notes, s)
 		}
 	}
 	switch {
 	case len(unknown) > 0:
-		sum.Notes = append(sum.Notes, "FP64 ratio unknown for "+strings.Join(unknown, ", ")+": fp64_active read unscaled")
-	case len(scales) == 1:
-		for sc := range scales {
-			sum.FP64Scale = sc
+		note("FP64 ratio unknown for " + strings.Join(unknown, ", ") + ": fp64_active read unscaled")
+	case len(classes) == 1:
+		for c := range classes {
+			sum.FP64Ratio, sum.FP64Scale = c.ratio, c.scale
 		}
-	case len(scales) > 1:
-		sum.Notes = append(sum.Notes, "GPUs of different FP64 classes: fp64_active read unscaled")
+		if len(unmeasured) > 0 {
+			note(fmt.Sprintf("FP64 counter scale not yet measured for %s (FP64 at 1:%g of FP32): FP64 verdicts withheld", strings.Join(unmeasured, ", "), sum.FP64Ratio))
+		}
+	case len(classes) > 1:
+		note("GPUs of different FP64 classes: fp64_active read unscaled")
 	}
+}
+
+// appendNew appends s to l unless l already holds it.
+func appendNew(l []string, s string) []string {
+	for _, x := range l {
+		if x == s {
+			return l
+		}
+	}
+	return append(l, s)
 }
 
 // recordCoverage records how much of the run was sampled and every stretch

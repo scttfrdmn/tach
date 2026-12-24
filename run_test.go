@@ -804,9 +804,49 @@ func TestRunRecordsGPUNameAndFP64Scale(t *testing.T) {
 	if !hasCode(s, "fp64_required") || !strings.Contains(s.Findings[0].Text+findingText(s, "fp64_required"), "1:64") {
 		t.Fatalf("findings %+v", s.Findings)
 	}
-	u := runTach(t, []string{"MOCK_GPU_NAME=NVIDIA B300"}, "--", "sleep", "2").sum
-	if u.FP64Scale != 0 || len(u.Notes) == 0 || !strings.Contains(strings.Join(u.Notes, " "), "FP64 ratio unknown") {
-		t.Fatalf("unknown GPU: scale %v notes %q", u.FP64Scale, u.Notes)
+	u := runTach(t, []string{"MOCK_GPU_NAME=NVIDIA Graphics Device"}, "--", "sleep", "2").sum
+	if u.FP64Scale != 0 || u.FP64Ratio != 0 || !strings.Contains(strings.Join(u.Notes, " "), "FP64 ratio unknown") {
+		t.Fatalf("unknown GPU: scale %v ratio %v notes %q", u.FP64Scale, u.FP64Ratio, u.Notes)
+	}
+}
+
+// TestRunWithholdsFP64OnUnmeasuredGPU: B300 is in the table (1:64) but how
+// DCGM scales its fp64_active is unmeasured, so the mock's fp64_active 0.20
+// gets no FP64 verdict either way, and a note says why (#93).
+func TestRunWithholdsFP64OnUnmeasuredGPU(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, []string{"MOCK_GPU_NAME=NVIDIA B300 SXM6 AC"}, "--", "sleep", "2").sum
+	if s.FP64Ratio != 64 || s.FP64Scale != 0 {
+		t.Fatalf("ratio %v scale %v", s.FP64Ratio, s.FP64Scale)
+	}
+	for _, c := range []string{"fp64_required", "fp64_light", "fp64_unused"} {
+		if hasCode(s, c) {
+			t.Errorf("%s on an unmeasured GPU: %+v", c, s.Findings)
+		}
+	}
+	if !strings.Contains(strings.Join(s.Notes, " "), "not yet measured for NVIDIA B300 SXM6 AC") {
+		t.Fatalf("notes %q", s.Notes)
+	}
+}
+
+// TestRunNoFP64NoteWithoutProfiling: on a GPU DCGM does not profile there is
+// no fp64_active to scale, so no FP64-ratio note (#94, TITAN RTX on janus).
+func TestRunNoFP64NoteWithoutProfiling(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, []string{"MOCK_NOPROF=1", "MOCK_GPU_NAME=NVIDIA Graphics Device"}, "--", "sleep", "1.1").sum
+	if s.DCP || len(s.Notes) != 0 {
+		t.Fatalf("dcp %v notes %q", s.DCP, s.Notes)
+	}
+}
+
+// TestRunMIGTakesParentFP64Scale: MIG instances of a 1:64 GPU read FP64 on
+// the parent's scale, as whole GPUs do (#93; g7e MIG slices read unscaled
+// before).
+func TestRunMIGTakesParentFP64Scale(t *testing.T) {
+	t.Parallel()
+	s := runTach(t, []string{"MOCK_MIG=1", "MOCK_GPU_NAME=NVIDIA RTX PRO 6000 Blackwell Server Edition"}, "--entities", "i:0,i:1", "--", "sleep", "2").sum
+	if s.FP64Scale != 64 || s.FP64Ratio != 64 {
+		t.Fatalf("scale %v ratio %v notes %q", s.FP64Scale, s.FP64Ratio, s.Notes)
 	}
 }
 

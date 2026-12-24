@@ -313,24 +313,130 @@ func TestExitReasonHints(t *testing.T) {
 	}
 }
 
-func TestFP64Scale(t *testing.T) {
-	cases := map[string]float64{
-		"NVIDIA H100 80GB HBM3":                        1,
-		"NVIDIA A100-SXM4-80GB":                        1,
-		"NVIDIA B200":                                  1,
-		"NVIDIA GeForce RTX 5090":                      64,
-		"NVIDIA RTX PRO 6000 Blackwell Server Edition": 64,
-		"NVIDIA L40S":                                  64,
-		"NVIDIA A10G":                                  64,
-		"Tesla T4":                                     32,
+// TestLookupGPU matches the names NVML/DCGM report, as captured or as
+// documented in NVIDIA's driver name table (#93), to the arithmetic table.
+func TestLookupGPU(t *testing.T) {
+	cases := []struct {
+		name, row    string
+		ratio, scale float64
+	}{
+		{"NVIDIA H100 80GB HBM3", "H100 SXM", 2, 1},
+		{"NVIDIA H100 PCIe", "H100 PCIe", 2, 1},
+		{"NVIDIA H100 NVL", "H100 NVL", 2, 1},
+		{"NVIDIA H200", "H200 SXM", 2, 1},
+		{"NVIDIA H200 NVL", "H200 NVL", 2, 1},
+		{"NVIDIA GH200 480GB", "GH200", 2, 1},
+		{"NVIDIA A100-SXM4-40GB", "A100 40GB", 2, 1},
+		{"NVIDIA A100-SXM4-80GB", "A100 80GB", 2, 1},
+		{"NVIDIA A100 80GB PCIe", "A100 80GB", 2, 1},
+		{"NVIDIA A100-PCIE-40GB", "A100 40GB", 2, 1},
+		{"NVIDIA A30", "A30", 2, 1},
+		{"Tesla V100-SXM2-32GB", "V100 SXM2", 2, 1},
+		{"Tesla V100-PCIE-16GB", "V100 PCIe", 2, 1},
+		{"Tesla V100S-PCIE-32GB", "V100S PCIe", 2, 1},
+		{"NVIDIA B200", "B200", 2, 1},
+		{"NVIDIA GB200", "GB200", 2, 1},
+		{"NVIDIA B300 SXM6 AC", "B300", 64, 0},
+		{"NVIDIA GB300-252", "GB300", 64, 0},
+		{"NVIDIA VR NVL72", "Rubin", 4, 0},
+		{"NVIDIA H800", "H800", 64, 0},
+		{"Tesla T4", "T4", 32, 32},
+		{"NVIDIA T4G", "T4G", 32, 32},
+		{"NVIDIA TITAN RTX", "TITAN RTX", 32, 32},
+		{"NVIDIA A10G", "A10G", 64, 64},
+		{"NVIDIA A10", "A10", 64, 64},
+		{"NVIDIA L4", "L4", 64, 64},
+		{"NVIDIA L4-3Q", "L4", 64, 64},
+		{"NVIDIA L40S", "L40S", 64, 64},
+		{"NVIDIA L40", "L40", 64, 64},
+		{"NVIDIA RTX 6000 Ada Generation", "RTX 6000 Ada", 64, 64},
+		{"NVIDIA RTX A6000", "RTX A6000", 64, 64},
+		{"NVIDIA RTX PRO 6000 Blackwell Server Edition", "RTX PRO 6000 Blackwell Server", 64, 64},
+		{"NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb", "RTX PRO 6000 Blackwell Server", 64, 64},
+		{"NVIDIA RTX PRO 4500 Blackwell Server Edition", "RTX PRO 4500 Blackwell Server", 64, 64},
+		{"NVIDIA GeForce RTX 5090", "GeForce RTX 5090", 64, 64},
+		{"NVIDIA GeForce RTX 5080", "GeForce RTX 50 (Blackwell)", 64, 64},
+		{"NVIDIA GeForce RTX 2080 Ti", "GeForce RTX 20 (Turing)", 32, 32},
+		{"NVIDIA RTX PRO 6000 Blackwell Workstation Edition", "RTX PRO 6000 Blackwell Workstation", 64, 64},
+		{"NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition", "RTX PRO 6000 Blackwell Max-Q", 64, 64},
+		{"NVIDIA RTX PRO 5000 72GB Blackwell", "RTX PRO 5000 Blackwell", 64, 64},
+		{"NVIDIA RTX PRO 4500 Blackwell", "RTX PRO 4500 Blackwell", 64, 64},
+		{"NVIDIA RTX PRO 4000 Blackwell SFF Edition", "RTX PRO 4000 Blackwell", 64, 64},
+		{"Quadro RTX 8000", "Quadro RTX 8000", 32, 32},
+		{"NVIDIA A16", "A16 (per GPU)", 64, 64},
+		{"NVIDIA RTX 4500 Ada Generation", "RTX Ada", 64, 64},
+		{"NVIDIA GeForce GTX 1660 SUPER", "GeForce RTX 20 (Turing)", 32, 32},
+		{"NVIDIA GeForce RTX 4090", "GeForce RTX 4090", 64, 64},
 	}
-	for name, want := range cases {
-		if got, ok := fp64Scale(name); !ok || got != want {
-			t.Errorf("%s: %v %v, want %v", name, got, ok, want)
+	for _, c := range cases {
+		g, ok := lookupGPU(c.name)
+		if !ok || g.name != c.row || g.ratio != c.ratio || g.scale != c.scale {
+			t.Errorf("%s: %+v %v, want %s 1:%g scale %g", c.name, g, ok, c.row, c.ratio, c.scale)
 		}
 	}
-	if _, ok := fp64Scale("NVIDIA B300"); ok {
-		t.Error("B300 is unmeasured and should be unknown")
+	for _, n := range []string{"NVIDIA Graphics Device", "NVIDIA H100L-94C", "NVIDIA B100", "Quadro P4000"} {
+		if g, ok := lookupGPU(n); ok {
+			t.Errorf("%s matched %s", n, g.name)
+		}
+	}
+}
+
+// TestGPUTableConsistent: the published rates agree with the ratio and scale
+// they carry, so a typo in a row shows up.
+func TestGPUTableConsistent(t *testing.T) {
+	for _, g := range gpuTable {
+		if len(g.keys) == 0 || g.ratio == 0 || g.basis == "" {
+			t.Errorf("%s: keys, ratio and basis are required", g.name)
+		}
+		if (g.scale == 0) != (g.basis == basisNone) {
+			t.Errorf("%s: scale %g with basis %q", g.name, g.scale, g.basis)
+		}
+		// On every chip measured, fp64_active is a share of a full-rate
+		// pipe, so the scale is the ratio (1 on FP64-class parts).
+		if g.scale > 0 && g.scale != g.ratio && !(g.ratio == 2 && g.scale == 1) {
+			t.Errorf("%s: scale %g for ratio 1:%g", g.name, g.scale, g.ratio)
+		}
+		if g.fp32 == 0 {
+			continue
+		}
+		if g.src == "" || g.fp64 == 0 || g.memGB == 0 {
+			t.Errorf("%s: rated rows need src, fp64 and memory", g.name)
+		}
+		// Datasheet figures are rounded: B300's 75/1.2 is 62.5 for 1:64.
+		if r := g.fp32 / g.fp64; math.Abs(r-g.ratio)/g.ratio > 0.05 {
+			t.Errorf("%s: FP32/FP64 = %.1f, ratio 1:%g", g.name, r, g.ratio)
+		}
+		if g.fp64T != 0 && g.fp64T < g.fp64 {
+			t.Errorf("%s: FP64 tensor %g below vector %g", g.name, g.fp64T, g.fp64)
+		}
+	}
+}
+
+// TestReadmeGPUTable: README.md carries the table tach prints, so the two
+// cannot drift.
+func TestReadmeGPUTable(t *testing.T) {
+	b, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const begin, end = "<!-- gpu-table:begin (generated: go test -run TestReadmeGPUTable -update) -->\n", "<!-- gpu-table:end -->"
+	r := string(b)
+	i, j := strings.Index(r, begin), strings.Index(r, end)
+	if i < 0 || j < i {
+		t.Fatal("README.md has no gpu-table markers")
+	}
+	var w strings.Builder
+	if err := writeGPUTable(&w); err != nil {
+		t.Fatal(err)
+	}
+	if got := r[i+len(begin) : j]; got != w.String() {
+		if *update {
+			if err := os.WriteFile("README.md", []byte(r[:i+len(begin)]+w.String()+r[j:]), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		t.Errorf("README.md GPU table is stale; run go test -run TestReadmeGPUTable -update")
 	}
 }
 

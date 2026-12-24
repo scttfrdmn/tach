@@ -1,0 +1,1 @@
+dtype=fp64 gpu="NVIDIA TITAN RTX" seconds=30.58 tflops=0.475

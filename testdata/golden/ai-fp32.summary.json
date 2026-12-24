@@ -209,6 +209,7 @@
   "energy_method": "counter",
   "energy_note": "whole-GPU energy counter delta; includes any other work on these GPUs",
   "fp64_scale": 1,
+  "fp64_ratio": 2,
   "findings": [
     {
       "code": "tensor_idle",

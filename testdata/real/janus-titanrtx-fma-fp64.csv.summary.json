@@ -1,0 +1,96 @@
+{
+  "tach_version": "0.1.0-dev",
+  "label": "fma-fp64",
+  "profile": "hpc",
+  "command": [
+    "../fma",
+    "fp64",
+    "30"
+  ],
+  "exit_code": 0,
+  "start": "2026-12-24T03:49:59Z",
+  "wall_seconds": 31.06341904,
+  "interval_ms": 1000,
+  "dcp": false,
+  "hostname": "janus",
+  "csv": "janus-titanrtx-fma-fp64.csv",
+  "entities": [
+    {
+      "type": "GPU",
+      "id": "0",
+      "name": "NVIDIA TITAN RTX",
+      "samples": 32,
+      "fields": {
+        "fb_total_mib": {
+          "n": 32,
+          "missing": 0,
+          "mean": 24576,
+          "p50": 24576,
+          "p95": 24576,
+          "min": 24576,
+          "max": 24576
+        },
+        "fb_used_mib": {
+          "n": 32,
+          "missing": 0,
+          "mean": 15350.5,
+          "p50": 15361,
+          "p95": 15361,
+          "min": 15193,
+          "max": 15361
+        },
+        "gpu_temp_c": {
+          "n": 32,
+          "missing": 0,
+          "mean": 42.65625,
+          "p50": 43,
+          "p95": 46,
+          "min": 35,
+          "max": 46
+        },
+        "gpu_util_pct": {
+          "n": 32,
+          "missing": 0,
+          "mean": 94.5625,
+          "p50": 100,
+          "p95": 100,
+          "min": 0,
+          "max": 100
+        },
+        "power_w": {
+          "n": 32,
+          "missing": 0,
+          "mean": 154.10890625,
+          "p50": 160.5095,
+          "p95": 161.7969,
+          "min": 29.816,
+          "max": 162.122
+        },
+        "sm_clock_mhz": {
+          "n": 32,
+          "missing": 0,
+          "mean": 1922.34375,
+          "p50": 1980,
+          "p95": 1980,
+          "min": 300,
+          "max": 1980
+        }
+      }
+    }
+  ],
+  "energy_joules": 4862.458,
+  "energy_method": "counter",
+  "energy_note": "whole-GPU energy counter delta; includes any other work on these GPUs",
+  "samples_expected": 31,
+  "sample_coverage": 1,
+  "findings": [
+    {
+      "code": "no_dcp",
+      "text": "Device-level metrics only: DCGM does not profile this GPU (vGPU guests and some GPUs), so SM, pipe and DRAM activity and the bottleneck findings are unavailable."
+    }
+  ],
+  "verdict": "device-level only",
+  "notes": [
+    "FP64 ratio unknown for NVIDIA TITAN RTX: fp64_active read unscaled"
+  ]
+}
