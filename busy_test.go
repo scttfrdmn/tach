@@ -117,6 +117,12 @@ func TestFindingsOnRealRuns(t *testing.T) {
 		{"ceres-rtx5090-matmul-bf16.csv", []string{"fp64_unused"}, []string{"low_occupancy", "tensor_idle"}},
 		{"ceres-rtx5090-matmul-fp64.csv", []string{"fp64_unmeasured"}, []string{"fp64_unused", "tensor_idle", "low_occupancy"}},
 		{"ceres-rtx5090-idle.csv", []string{"starved"}, []string{"fp64_unmeasured", "low_occupancy"}},
+		// H100 (p5.4xlarge), DCGM 4.8.0, tach v0.1.3: FP64 DGEMM runs on the
+		// tensor cores (tensor 0.95, hmma 0, fp64_active 0), so FP64 work must
+		// come from the unclaimed tensor share (#50).
+		{"p5.4xlarge-v013-matmul-fp64.csv", []string{"fp64_required"}, []string{"fp64_unused", "fp64_unmeasured", "tensor_idle", "low_occupancy"}},
+		{"p5.4xlarge-v013-matmul-bf16.csv", []string{"fp64_unused"}, []string{"fp64_required", "low_occupancy", "tensor_idle"}},
+		{"p5.4xlarge-v013-matmul-fp32.csv", []string{"tensor_idle", "fp64_unused"}, []string{"fp64_required", "low_occupancy"}},
 	}
 	for _, c := range cases {
 		s := replaySummary(t, c.csv, "triage")

@@ -1,0 +1,25 @@
+/opt/pytorch/lib/python3.13/site-packages/torch/cuda/__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+
+── tach 0.1.3 ── triage profile, 62.3s, exit 0, p5.4xlarge
+GPU 0 (64 samples)
+  sm_active      mean 0.922524   p50 0.967      p95 0.968      max 0.968
+  sm_occupancy   mean 0.115381   p50 0.121      p95 0.121      max 0.121
+  tensor_active  mean 0          p50 0          p95 0          max 0
+  dram_active    mean 0.0607143  p50 0.064      p95 0.064      max 0.064
+  fp64_active    mean 0          p50 0          p95 0          max 0
+  fp32_active    mean 0.739143   p50 0.775      p95 0.776      max 0.776
+  tensor_hmma_active mean 0          p50 0          p95 0          max 0
+  tensor_imma_active mean 0          p50 0          p95 0          max 0
+  power_w        mean 642.248    p50 676.341    p95 678.466    max 678.711
+  sm_clock_mhz   mean 1830       p50 1830       p95 1830       max 1830
+  fb_used_mib    mean 1328.66    p50 1394       p95 1394       max 1394
+  fb_total_mib   mean 81559      p50 81559      p95 81559      max 81559
+  gpu_util_pct   mean 93.7812    p50 100        p95 100        max 100
+  gpu_temp_c     mean 69.2656    p50 71         p95 71         max 71
+energy: 40863.0 J (counter)
+verdict (heuristic): tensor cores idle; oversized memory
+  - FP64 active 0.000: the code does not need an FP64-class GPU.
+  - Tensor pipe active 0.000 while SMs were busy: for AI work this usually means FP32. Try BF16 autocast or TF32.
+  - Peak memory 1.4 GiB of 79.6 GiB (2%): a smaller GPU or a MIG slice would fit.
+summary: /home/scttfrdmn/h100/p5.4xlarge-v013-matmul-fp32.csv.summary.json
