@@ -12,6 +12,7 @@
 #   MOCK_NO_GPUS=1  host engine running, no GPUs: dmon prints its header, then DCGM's
 #                  -35 "empty group" error, exit 221 (DCGM 4.8 on a c7i.large, #80)
 #   MOCK_DCGM48=1  headers as DCGM 4.8 prints them: numeric field IDs, not tags
+#   MOCK_GPU_NAME  the name `discovery -l` reports (default NVIDIA H100 80GB HBM3)
 #   MOCK_FAIL_STREAM=1  short queries work, a streaming dmon (no -c) fails at once
 #   MOCK_PROF_ERROR=1   a query for profiling fields (1001-1012) errors instead of printing N/A
 #   MOCK_STREAM_EXIT_AFTER=N  a streaming dmon exits with an error after N rows, for the
@@ -27,6 +28,17 @@ if [ "${MOCK_FAIL:-0}" = "1" ]; then
   echo "Error: unable to establish a connection to the specified host: localhost"
   echo "Error: Unable to connect to host engine. Host engine connection invalid/disconnected."
   exit 235  # dcgmi 4.7's status with nv-hostengine stopped (g6e.xlarge)
+fi
+if [ "$1" = "discovery" ] && [ "${2:-}" = "-l" ]; then
+  # Layout as dcgmi 4.7 printed it on an RTX 5090.
+  echo "1 GPU found (Active)."
+  echo "+--------+----------------------------------------------------------------------+"
+  echo "| GPU ID | Device Information                                                   |"
+  echo "+--------+----------------------------------------------------------------------+"
+  printf '| 0      | Name: %-63s|\n' "${MOCK_GPU_NAME:-NVIDIA H100 80GB HBM3}"
+  echo "|        | PCI Bus ID: 00000000:01:00.0                                         |"
+  echo "+--------+----------------------------------------------------------------------+"
+  exit 0
 fi
 if [ "$1" = "discovery" ] && [ "${2:-}" = "-c" ]; then
   # Layout as dcgmi 4.7 printed it on g7e.2xlarge (testdata/real/*-mig-*-dcgmi.txt).

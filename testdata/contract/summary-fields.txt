@@ -25,12 +25,14 @@ entities[].fields{}.n
 entities[].fields{}.p50
 entities[].fields{}.p95
 entities[].id
+entities[].name
 entities[].samples
 entities[].type
 exit_code
 findings
 findings[].code
 findings[].text
+fp64_scale
 hostname
 instance_type
 interval_ms

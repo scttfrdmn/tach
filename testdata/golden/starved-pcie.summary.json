@@ -17,6 +17,7 @@
     {
       "type": "GPU",
       "id": "0",
+      "name": "NVIDIA H100 80GB HBM3",
       "samples": 0,
       "fields": {
         "dram_active": {
@@ -319,6 +320,7 @@
   "pcie_linerate_gbs": 63,
   "pcie_link": "gen5 x16",
   "pcie_linerate_source": "dcgm-link",
+  "fp64_scale": 1,
   "findings": [
     {
       "code": "starved",

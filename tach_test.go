@@ -312,3 +312,33 @@ func TestExitReasonHints(t *testing.T) {
 		t.Fatalf("unknown status got a hint: %q", got)
 	}
 }
+
+func TestFP64Scale(t *testing.T) {
+	cases := map[string]float64{
+		"NVIDIA H100 80GB HBM3":                        1,
+		"NVIDIA A100-SXM4-80GB":                        1,
+		"NVIDIA B200":                                  1,
+		"NVIDIA GeForce RTX 5090":                      64,
+		"NVIDIA RTX PRO 6000 Blackwell Server Edition": 64,
+		"NVIDIA L40S":                                  64,
+		"NVIDIA A10G":                                  64,
+		"Tesla T4":                                     32,
+	}
+	for name, want := range cases {
+		if got, ok := fp64Scale(name); !ok || got != want {
+			t.Errorf("%s: %v %v, want %v", name, got, ok, want)
+		}
+	}
+	if _, ok := fp64Scale("NVIDIA B300"); ok {
+		t.Error("B300 is unmeasured and should be unknown")
+	}
+}
+
+func TestDiscoveryNameParses(t *testing.T) {
+	// From `dcgmi discovery -l`, DCGM 4.7.1, RTX 5090.
+	line := "| 0      | Name: NVIDIA GeForce RTX 5090                                        |"
+	m := discoveryName.FindStringSubmatch(line)
+	if m == nil || m[1] != "0" || m[2] != "NVIDIA GeForce RTX 5090" {
+		t.Fatalf("%q", m)
+	}
+}

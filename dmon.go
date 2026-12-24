@@ -264,6 +264,28 @@ func linkErr(l pcieLink) error {
 	return nil
 }
 
+// discoveryName matches a GPU line of `dcgmi discovery -l`:
+//
+//	| 0      | Name: NVIDIA GeForce RTX 5090                 |
+var discoveryName = regexp.MustCompile(`^\|\s*(\d+)\s*\|\s*Name:\s*(.*?)\s*\|\s*$`)
+
+// gpuNames maps GPU index to the name DCGM reports, or nil if unavailable.
+func gpuNames(bin string) map[string]string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "discovery", "-l").CombinedOutput()
+	if err != nil {
+		return nil
+	}
+	m := map[string]string{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if g := discoveryName.FindStringSubmatch(strings.TrimSpace(l)); g != nil {
+			m[g[1]] = g[2]
+		}
+	}
+	return m
+}
+
 // discoveryInstance matches a GPU instance line of `dcgmi discovery -c`:
 //
 //	| -> I 0/3          | GPU Instance (EntityID: 0)          |

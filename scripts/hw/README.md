@@ -9,6 +9,8 @@ Repeatable workloads and captures for the real-DCGM validation ([#6](https://git
 | `matmul.py` | FP32 (TF32 off), BF16 or FP64 matmul load with achieved TFLOPS ([#10](https://github.com/scttfrdmn/tach/issues/10), [#11](https://github.com/scttfrdmn/tach/issues/11), [#13](https://github.com/scttfrdmn/tach/issues/13)) |
 | `run-all.sh <outdir>` | The per-instance sequence: captures, then tach runs for idle ([#8](https://github.com/scttfrdmn/tach/issues/8)), PCIe, energy, the three precisions, 1 s vs 200 ms; optional `GROMACS=1` ([#12](https://github.com/scttfrdmn/tach/issues/12)) and `MIG=1` ([#14](https://github.com/scttfrdmn/tach/issues/14)); ends with a summary table |
 
+`fma.cu` saturates the scalar FP64 or FP32 FMA pipe and prints the rate it reached (`nvcc -O3 -arch=native -o fma fma.cu; tach --profile hpc -- ./fma fp64 30`). It calibrates what `fp64_active` reads at a known FP64 rate (#89, #90).
+
 ## Running on an instance
 
 On a Deep Learning Base GPU AMI (driver, CUDA, DCGM), with tach built on the instance or copied over:

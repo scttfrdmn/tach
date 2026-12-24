@@ -49,6 +49,12 @@ type Summary struct {
 	SampleCoverage  *float64      `json:"sample_coverage,omitempty"`
 	SamplingGaps    []SamplingGap `json:"sampling_gaps,omitempty"`
 
+	// FP64Scale turns fp64_active into the share of this GPU's own FP64
+	// units in use: 64 on 1:64 parts, where DCGM reports a share of a
+	// full-rate pipe (#90), and 1 on FP64-class parts. Absent for a GPU tach
+	// has no ratio for; fp64_active is then read unscaled.
+	FP64Scale float64 `json:"fp64_scale,omitempty"`
+
 	// Requested fields DCGM does not support on this GPU (e.g. fp64_active
 	// on an L40S). They are absent from the CSV and entity stats.
 	UnsupportedFields []string `json:"unsupported_fields,omitempty"`
@@ -66,6 +72,7 @@ type Summary struct {
 type EntitySummary struct {
 	Type    string          `json:"type"`
 	ID      string          `json:"id"`
+	Name    string          `json:"name,omitempty"` // as DCGM reports it, for whole GPUs
 	Samples int             `json:"samples"`
 	Fields  map[string]stat `json:"fields"`
 
@@ -234,8 +241,12 @@ const (
 	thMemBoundDRAM = 0.50
 	thPipeLow      = 0.30
 	thFP64Used     = 0.05 // fp64_active mean at or above this: FP64 matters
-	thFP64Unused   = 0.01
-	thTensorIdle   = 0.05
+	// On a reduced-FP64 GPU, the share of its own FP64 units busy at or above
+	// which FP64 limits the run there. LAMMPS KOKKOS DP at 38% on an RTX PRO
+	// 6000 gained only 1.26x on an H100, so the bar is high.
+	thFP64ReducedBound = 0.50
+	thFP64Unused       = 0.01
+	thTensorIdle       = 0.05
 	// A pipe this busy is saturated: not small kernels. 0.40, not 0.50: an
 	// RTX 5090 BF16 GEMM at ~218 TFLOPS (its peak) reads tensor_active 0.477
 	// (#29), and RTX PRO 6000 / L40S / H100 GEMMs read 0.65-0.97 (#11).
@@ -261,7 +272,11 @@ func (s *Summary) analyze() {
 	occ, okOcc := s.workMean("sm_occupancy")
 	dram, okDRAM := s.workMean("dram_active")
 	tensor, okT := s.workMean("tensor_active")
-	fp64Pipe, okF64 := s.workMean("fp64_active")
+	fp64Raw, okF64 := s.workMean("fp64_active")
+	scale := s.fp64ScaleOr1()
+	reduced := scale > 1
+	// fp64Pipe is the share of this GPU's own FP64 units busy (#90).
+	fp64Pipe := math.Min(1, fp64Raw*scale)
 	fp64Tensor, okF64T := s.fp64Tensor()
 	fp64 := fp64Pipe + fp64Tensor
 	pipe := s.maxPipe()
@@ -321,9 +336,11 @@ func (s *Summary) analyze() {
 	if okDRAM && dram >= thMemBoundDRAM && pipe < thPipeLow {
 		add("memory_bound", "DRAM active %.2f with compute pipes below %.2f: memory-bandwidth-bound. Choose GPUs on GB/s, not FLOPs.", dram, thPipeLow)
 	}
-	fp64Required := okF64 && fp64 >= thFP64Used
+	fp64Required := okF64 && ((!reduced && fp64 >= thFP64Used) || (reduced && fp64Pipe >= thFP64ReducedBound))
 	switch {
 	case !s.wantsFP64():
+	case fp64Required && reduced:
+		add("fp64_required", "FP64 units on this 1:%.0f-FP64 GPU are %.0f%% busy (fp64_active %.4f): FP64 limits this run here. An FP64-class GPU (A100, H100/H200, B200) has many times the FP64 rate; compare time per unit on one.", scale, 100*fp64Pipe, fp64Raw)
 	case fp64Required:
 		add("fp64_required", "FP64 active %.2f (FP64 pipe %.2f, FP64 on tensor cores %.2f): FP64 is on the critical path. Needs A100, H100/H200 or B200 (1:2 FP64); L4, L40S, RTX PRO and B300 run FP64 at about 1:64.", fp64, fp64Pipe, fp64Tensor)
 	case unattributed:
@@ -331,6 +348,9 @@ func (s *Summary) analyze() {
 	case okF64 && fp64 < thFP64Unused && (okF64T || !okT || tensor < thTensorIdle):
 		// Without the imma/hmma split, busy tensor cores could be FP64 (DMMA).
 		add("fp64_unused", "FP64 active %.3f: the code does not need an FP64-class GPU.", fp64)
+	case reduced && okF64 && fp64Pipe >= thFP64Unused:
+		// Between the bars: the code uses FP64, not enough to limit it here.
+		add("fp64_light", "FP64 units on this 1:%.0f-FP64 GPU are %.0f%% busy (fp64_active %.4f): the code uses FP64 but is not limited by it here. An FP64-class GPU would speed up only the FP64 share; compare time per unit before choosing one.", scale, 100*fp64Pipe, fp64Raw)
 	}
 	// Low tensor activity only matters for AI work; an FP64 code with idle
 	// tensor cores is expected, not a finding.
@@ -361,11 +381,23 @@ func (s *Summary) fp64Tensor() (float64, bool) {
 func (s *Summary) maxPipe() float64 {
 	m := 0.0
 	for _, n := range []string{"tensor_active", "fp64_active", "fp32_active", "fp16_active"} {
-		if v, ok := s.workMean(n); ok && v > m {
+		v, ok := s.workMean(n)
+		if n == "fp64_active" {
+			v = math.Min(1, v*s.fp64ScaleOr1())
+		}
+		if ok && v > m {
 			m = v
 		}
 	}
 	return m
+}
+
+// fp64ScaleOr1 is FP64Scale, or 1 when unknown.
+func (s *Summary) fp64ScaleOr1() float64 {
+	if s.FP64Scale > 0 {
+		return s.FP64Scale
+	}
+	return 1
 }
 
 // wantsFP64 reports whether this run asked about FP64: profiling was on and
@@ -398,7 +430,7 @@ func (s *Summary) pcieUtil() (float64, bool) {
 }
 
 func (s *Summary) verdict() string {
-	order := []string{"no_samples", "partial_sampling", "starved", "memory_bound", "low_occupancy", "tensor_idle", "fp64_required", "fp64_unmeasured", "memory_headroom", "no_dcp"}
+	order := []string{"no_samples", "partial_sampling", "starved", "memory_bound", "low_occupancy", "tensor_idle", "fp64_required", "fp64_light", "fp64_unmeasured", "memory_headroom", "no_dcp"}
 	have := map[string]bool{}
 	for _, f := range s.Findings {
 		have[f.Code] = true
@@ -411,6 +443,7 @@ func (s *Summary) verdict() string {
 		"low_occupancy":    "occupancy-limited",
 		"tensor_idle":      "tensor cores idle",
 		"fp64_required":    "FP64-bound hardware choice",
+		"fp64_light":       "light FP64",
 		"fp64_unmeasured":  "FP64 need unknown on this GPU",
 		"memory_headroom":  "oversized memory",
 		"no_dcp":           "device-level only",
